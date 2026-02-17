@@ -1,0 +1,590 @@
+# School Management System (SMS) - Microservices Architecture
+
+A comprehensive, production-ready School Management System built with Spring Boot microservices architecture.
+
+## 📋 Table of Contents
+
+- [Overview](#overview)
+- [Architecture](#architecture)
+- [Microservices](#microservices)
+- [Technology Stack](#technology-stack)
+- [Prerequisites](#prerequisites)
+- [Getting Started](#getting-started)
+- [Database Setup](#database-setup)
+- [Running the Services](#running-the-services)
+- [API Documentation](#api-documentation)
+- [Features](#features)
+- [Security](#security)
+- [Contributing](#contributing)
+
+---
+
+## 🎯 Overview
+
+The School Management System is a complete enterprise solution for managing all aspects of school operations including:
+
+- User Management & Authentication
+- Academic Management (Years, Terms, Grades, Sections, Subjects)
+- Student Information System
+- Examination & Assessment
+- Attendance Tracking
+- Fee Management
+- Staff Management
+- AI-Powered Analytics & Predictions
+
+---
+
+## 🏗️ Architecture
+
+### Microservices Architecture
+```
+┌─────────────────┐
+│   API Gateway   │
+└────────┬────────┘
+         │
+    ┌────┴──────────────────────────────────┐
+    │                                        │
+┌───▼────────────┐              ┌───────────▼──────┐
+│  User Service  │              │ Academic Service │
+│  Port: 8081    │              │   Port: 8082     │
+└───┬────────────┘              └──────────────────┘
+    │
+    │  ┌──────────────────┐
+    └──► PostgreSQL DB   │
+       └──────────────────┘
+```
+
+### Multi-Tenant Architecture
+
+Each school is isolated using:
+- **Subdomain-based routing**: `school1.sms.com`, `school2.sms.com`
+- **School ID filtering**: All queries filtered by `school_id`
+- **JWT tokens**: Contain school context
+
+---
+
+## 🚀 Microservices
+
+### 1. sms-common (Shared Library)
+**Purpose**: Common utilities, exceptions, and response wrappers
+
+**Components**:
+- `ApiResponse<T>` - Standard API response wrapper
+- Global exception handler
+- Custom exceptions (ResourceNotFoundException, DuplicateResourceException, etc.)
+- Validation utilities
+
+---
+
+### 2. sms-user-service
+**Port**: 8081
+**Database**: `sms_user_db`
+
+**Responsibilities**:
+- User authentication & authorization
+- School onboarding
+- Role & permission management
+- JWT token generation
+- Email notifications
+
+**Key Entities**:
+- User
+- School
+- Role
+- Permission
+- AuditLog
+
+**Main Endpoints**:
+```
+POST   /api/auth/login
+POST   /api/auth/register
+POST   /api/schools/onboard
+GET    /api/users
+POST   /api/users
+GET    /api/roles
+POST   /api/roles
+```
+
+**Default Credentials**:
+```
+Email: superadmin@sms.com
+Password: Admin@123
+```
+
+---
+
+### 3. sms-academic-service
+**Port**: 8082
+**Database**: `sms_academic_db`
+
+**Responsibilities**:
+- Academic year & term management
+- Grade & section management
+- Subject assignment
+- Exam scheduling & marks entry
+- Assignment management
+- Curriculum tracking
+- Attendance management
+
+**Key Entities**:
+- AcademicYear, Term
+- Grade, Section
+- Subject, GradeSubject, SectionSubject
+- Exam, ExamSchedule, StudentExamMark
+- Assignment, AssignmentSubmission
+- Curriculum
+- GradingScale
+
+**Main Endpoints**:
+```
+POST   /api/academic/years
+POST   /api/academic/grades
+POST   /api/academic/sections
+POST   /api/academic/subjects
+POST   /api/academic/exams
+POST   /api/academic/assignments
+POST   /api/academic/attendance
+```
+
+---
+
+## 💻 Technology Stack
+
+### Backend
+- **Framework**: Spring Boot 3.2.0
+- **Language**: Java 21
+- **Build Tool**: Maven
+- **Database**: PostgreSQL 15
+- **Migration**: Flyway
+- **ORM**: Spring Data JPA / Hibernate
+- **Security**: Spring Security + JWT
+- **API Documentation**: SpringDoc OpenAPI (Swagger)
+- **Inter-service Communication**: Spring Cloud OpenFeign
+
+### Infrastructure
+- **Containerization**: Docker
+- **Orchestration**: Docker Compose
+- **Monitoring**: Spring Actuator + Prometheus
+- **Logging**: SLF4J + Logback
+
+---
+
+## 📦 Prerequisites
+
+Ensure you have the following installed:
+
+- **Java 21** or higher
+- **Maven 3.8+**
+- **PostgreSQL 15+**
+- **Docker & Docker Compose** (optional, for containerized setup)
+- **Git**
+
+---
+
+## 🚀 Getting Started
+
+### 1. Clone the Repository
+```bash
+git clone https://github.com/your-org/school-management-system.git
+cd school-management-system
+```
+
+### 2. Build All Services
+```bash
+# Build common module first
+cd sms-common
+mvn clean install
+
+# Build user service
+cd ../sms-user-service
+mvn clean install
+
+# Build academic service
+cd ../sms-academic-service
+mvn clean install
+```
+
+---
+
+## 🗄️ Database Setup
+
+### Manual Setup
+
+#### 1. Install PostgreSQL
+```bash
+# Ubuntu/Debian
+sudo apt update
+sudo apt install postgresql postgresql-contrib
+
+# macOS
+brew install postgresql@15
+
+# Windows
+# Download from: https://www.postgresql.org/download/windows/
+```
+
+#### 2. Create Databases
+```bash
+# Login to PostgreSQL
+sudo -u postgres psql
+
+# Create databases
+CREATE DATABASE sms_user_db;
+CREATE DATABASE sms_academic_db;
+
+# Create user (optional)
+CREATE USER sms_admin WITH PASSWORD 'sms_password';
+GRANT ALL PRIVILEGES ON DATABASE sms_user_db TO sms_admin;
+GRANT ALL PRIVILEGES ON DATABASE sms_academic_db TO sms_admin;
+
+# Exit
+\q
+```
+
+#### 3. Configure Database Connection
+
+Update `application.yml` in each service:
+
+**sms-user-service/src/main/resources/application.yml**:
+```yaml
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/sms_user_db
+    username: postgres
+    password: postgres
+```
+
+**sms-academic-service/src/main/resources/application.yml**:
+```yaml
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/sms_academic_db
+    username: postgres
+    password: postgres
+```
+
+---
+
+## 🏃 Running the Services
+
+### Option 1: Run Services Individually
+
+#### Terminal 1 - User Service
+```bash
+cd sms-user-service
+mvn spring-boot:run
+```
+
+#### Terminal 2 - Academic Service
+```bash
+cd sms-academic-service
+mvn spring-boot:run
+```
+
+### Option 2: Using Docker Compose (Recommended)
+
+Create `docker-compose.yml` in project root:
+```yaml
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-databases.sql:/docker-entrypoint-initdb.d/init-databases.sql
+
+  user-service:
+    build: ./sms-user-service
+    ports:
+      - "8081:8081"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/sms_user_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+    depends_on:
+      - postgres
+
+  academic-service:
+    build: ./sms-academic-service
+    ports:
+      - "8082:8082"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/sms_academic_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+      SERVICES_USER_SERVICE_URL: http://user-service:8081
+    depends_on:
+      - postgres
+      - user-service
+
+volumes:
+  postgres_data:
+```
+
+Create `init-databases.sql`:
+```sql
+CREATE DATABASE sms_user_db;
+CREATE DATABASE sms_academic_db;
+```
+
+Run:
+```bash
+docker-compose up -d
+```
+
+---
+
+## 📚 API Documentation
+
+Once services are running, access Swagger UI:
+
+- **User Service**: http://localhost:8081/swagger-ui.html
+- **Academic Service**: http://localhost:8082/swagger-ui.html
+
+### Example API Calls
+
+#### 1. School Onboarding
+```bash
+curl -X POST http://localhost:8081/api/schools/onboard \
+  -H "Content-Type: application/json" \
+  -d '{
+    "subdomain": "testschool",
+    "schoolName": "Test School",
+    "schoolCode": "TEST001",
+    "schoolEmail": "admin@testschool.com",
+    "schoolPhone": "+1234567890",
+    "subscriptionPlan": "PROFESSIONAL",
+    "adminFirstName": "John",
+    "adminLastName": "Doe",
+    "adminEmail": "john.doe@testschool.com"
+  }'
+```
+
+#### 2. Login
+```bash
+curl -X POST http://localhost:8081/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{
+    "email": "john.doe@testschool.com",
+    "password": "temporary_password"
+  }'
+```
+
+#### 3. Create Academic Year (with JWT token)
+```bash
+curl -X POST http://localhost:8082/api/academic/years \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer YOUR_JWT_TOKEN" \
+  -H "X-School-ID: 1" \
+  -d '{
+    "yearName": "2024-2025",
+    "startDate": "2024-04-01",
+    "endDate": "2025-03-31",
+    "isCurrent": true
+  }'
+```
+
+---
+
+## ✨ Features
+
+### User Management
+- ✅ Multi-tenant school management
+- ✅ Role-based access control (RBAC)
+- ✅ JWT authentication
+- ✅ Email verification
+- ✅ Password reset
+- ✅ Audit logging
+
+### Academic Management
+- ✅ Academic year & term management
+- ✅ Grade & section organization
+- ✅ Subject assignment with teachers
+- ✅ Flexible grading scales
+- ✅ Curriculum planning & tracking
+
+### Examination System
+- ✅ Multiple exam types (Midterm, Final, Quiz)
+- ✅ Exam scheduling
+- ✅ Marks entry with validation
+- ✅ Automatic grade calculation
+- ✅ Report card generation
+- ✅ Exam analytics
+
+### Assignment Management
+- ✅ Assignment creation & submission
+- ✅ File attachments
+- ✅ Grading & feedback
+- ✅ Late submission tracking
+
+### Attendance System
+- ✅ Daily attendance marking
+- ✅ Bulk attendance entry
+- ✅ Leave application workflow
+- ✅ Attendance reports & analytics
+
+### AI Features (Planned)
+- 🔄 Student performance prediction
+- 🔄 Dropout risk identification
+- 🔄 Fee defaulter prediction
+- 🔄 Teacher effectiveness analysis
+- 🔄 Financial forecasting
+
+---
+
+## 🔒 Security
+
+### Authentication Flow
+
+1. **User Login** → User Service validates credentials
+2. **JWT Generation** → Token contains `userId`, `schoolId`, `roles`
+3. **Token Validation** → Every request validates JWT
+4. **Multi-tenant Isolation** → All queries filtered by `school_id`
+
+### Security Features
+
+- ✅ BCrypt password hashing
+- ✅ JWT token-based authentication
+- ✅ Role-based authorization
+- ✅ Multi-tenant data isolation
+- ✅ CORS configuration
+- ✅ SQL injection prevention (JPA/Hibernate)
+- ✅ Input validation
+- ✅ Audit logging
+
+### Default Roles
+
+| Role | Permissions |
+|------|-------------|
+| SUPER_ADMIN | Full system access |
+| SCHOOL_ADMIN | Full school access |
+| PRINCIPAL | Academic management |
+| TEACHER | Class & student management |
+| STUDENT | View grades & assignments |
+| PARENT | View child information |
+| ACCOUNTANT | Fee management |
+
+---
+
+## 📊 Database Schema
+
+### User Service Schema
+
+**Tables**: `schools`, `users`, `roles`, `permissions`, `user_roles`, `role_permissions`, `audit_logs`
+
+**Key Relationships**:
+- School → Users (1:N)
+- User → Roles (M:N)
+- Role → Permissions (M:N)
+
+### Academic Service Schema
+
+**Tables**: `academic_years`, `terms`, `grades`, `sections`, `subjects`, `grade_subjects`, `section_subjects`, `exams`, `exam_schedules`, `student_exam_marks`, `assignments`, `assignment_submissions`, `curriculum`, `grading_scales`, `grade_scale_details`, `student_attendance`, `student_leave_applications`
+
+**Key Relationships**:
+- AcademicYear → Terms (1:N)
+- Grade → Sections (1:N)
+- Section → SectionSubjects (1:N)
+- Exam → ExamSchedules (1:N)
+- ExamSchedule → StudentExamMarks (1:N)
+
+---
+
+## 🧪 Testing
+```bash
+# Run unit tests
+mvn test
+
+# Run integration tests
+mvn verify
+
+# Generate test coverage report
+mvn jacoco:report
+```
+
+---
+
+## 📈 Monitoring
+
+### Health Check Endpoints
+
+- User Service: http://localhost:8081/actuator/health
+- Academic Service: http://localhost:8082/actuator/health
+
+### Metrics
+
+- User Service: http://localhost:8081/actuator/prometheus
+- Academic Service: http://localhost:8082/actuator/prometheus
+
+---
+
+## 🤝 Contributing
+
+1. Fork the repository
+2. Create a feature branch (`git checkout -b feature/amazing-feature`)
+3. Commit changes (`git commit -m 'Add amazing feature'`)
+4. Push to branch (`git push origin feature/amazing-feature`)
+5. Open a Pull Request
+
+---
+
+## 📝 License
+
+This project is licensed under the MIT License - see the LICENSE file for details.
+
+---
+
+## 👥 Authors
+
+- Your Name - Initial work
+
+---
+
+## 🙏 Acknowledgments
+
+- Spring Boot team for the excellent framework
+- PostgreSQL team for the robust database
+- All contributors and users
+
+---
+
+## 📞 Support
+
+For support, email support@sms.com or open an issue in the repository.
+
+---
+
+## 🗺️ Roadmap
+
+### Phase 1 (Current) ✅
+- User Service
+- Academic Service (Core features)
+
+### Phase 2 (Next) 🔄
+- Student Service
+- Fee Management Service
+- Staff Management Service
+
+### Phase 3 (Future) 📅
+- Library Management
+- Transport Management
+- Hostel Management
+- Communication Module
+- Mobile Applications
+
+### Phase 4 (Advanced) 🚀
+- AI Analytics & Predictions
+- Report Builder
+- Business Intelligence Dashboard
+- Parent/Student Portal
+- LMS Integration
+
+---
+
+**Built with ❤️ using Spring Boot**
