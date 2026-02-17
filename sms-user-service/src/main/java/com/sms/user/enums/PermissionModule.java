@@ -1,0 +1,16 @@
+package com.sms.user.enums;
+
+public enum PermissionModule {
+    USER_MANAGEMENT,
+    STUDENT_MANAGEMENT,
+    ACADEMIC_MANAGEMENT,
+    FEE_MANAGEMENT,
+    STAFF_MANAGEMENT,
+    ATTENDANCE,
+    EXAM_MANAGEMENT,
+    LIBRARY,
+    TRANSPORT,
+    COMMUNICATION,
+    REPORTS,
+    SETTINGS
+}

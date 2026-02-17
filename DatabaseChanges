@@ -1,0 +1,1499 @@
+-- Tenant/School table
+CREATE TABLE schools (
+    id BIGSERIAL PRIMARY KEY,
+    subdomain VARCHAR(50) UNIQUE NOT NULL,
+    school_name VARCHAR(255) NOT NULL,
+    school_code VARCHAR(20) UNIQUE NOT NULL,
+    email VARCHAR(255) NOT NULL,
+    phone VARCHAR(20),
+    address TEXT,
+    city VARCHAR(100),
+    state VARCHAR(100),
+    country VARCHAR(100),
+    postal_code VARCHAR(20),
+    subscription_plan VARCHAR(50), -- BASIC, PROFESSIONAL, ENTERPRISE
+    subscription_status VARCHAR(20), -- ACTIVE, SUSPENDED, TRIAL, EXPIRED
+    trial_end_date TIMESTAMP,
+    subscription_start_date TIMESTAMP,
+    subscription_end_date TIMESTAMP,
+    max_students INTEGER,
+    logo_url VARCHAR(500),
+    website VARCHAR(255),
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Users table (all user types)
+CREATE TABLE users (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id),
+    username VARCHAR(100) UNIQUE NOT NULL,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    first_name VARCHAR(100) NOT NULL,
+    last_name VARCHAR(100) NOT NULL,
+    phone VARCHAR(20),
+    date_of_birth DATE,
+    gender VARCHAR(10),
+    profile_picture_url VARCHAR(500),
+    user_type VARCHAR(50) NOT NULL, -- SUPER_ADMIN, SCHOOL_ADMIN, PRINCIPAL, TEACHER, STUDENT, PARENT, ACCOUNTANT
+    is_active BOOLEAN DEFAULT true,
+    is_email_verified BOOLEAN DEFAULT false,
+    is_phone_verified BOOLEAN DEFAULT false,
+    last_login TIMESTAMP,
+    password_reset_token VARCHAR(255),
+    password_reset_expiry TIMESTAMP,
+    email_verification_token VARCHAR(255),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(school_id, email) -- Email unique per school
+);
+
+-- Roles table
+CREATE TABLE roles (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id),
+    role_name VARCHAR(100) NOT NULL,
+    role_code VARCHAR(50) NOT NULL,
+    description TEXT,
+    is_system_role BOOLEAN DEFAULT false, -- System roles cannot be deleted
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(school_id, role_code)
+);
+
+-- Permissions table
+CREATE TABLE permissions (
+    id BIGSERIAL PRIMARY KEY,
+    permission_code VARCHAR(100) UNIQUE NOT NULL,
+    permission_name VARCHAR(255) NOT NULL,
+    module VARCHAR(100) NOT NULL, -- STUDENT, FEE, ACADEMIC, etc.
+    description TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Role-Permission mapping
+CREATE TABLE role_permissions (
+    id BIGSERIAL PRIMARY KEY,
+    role_id BIGINT REFERENCES roles(id) ON DELETE CASCADE,
+    permission_id BIGINT REFERENCES permissions(id) ON DELETE CASCADE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(role_id, permission_id)
+);
+
+-- User-Role mapping
+CREATE TABLE user_roles (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT REFERENCES users(id) ON DELETE CASCADE,
+    role_id BIGINT REFERENCES roles(id) ON DELETE CASCADE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(user_id, role_id)
+);
+
+-- Audit log
+CREATE TABLE audit_logs (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id),
+    user_id BIGINT REFERENCES users(id),
+    action VARCHAR(100) NOT NULL,
+    entity_type VARCHAR(100),
+    entity_id BIGINT,
+    old_value JSONB,
+    new_value JSONB,
+    ip_address VARCHAR(50),
+    user_agent TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Indexes for performance
+CREATE INDEX idx_users_school_id ON users(school_id);
+CREATE INDEX idx_users_email ON users(email);
+CREATE INDEX idx_users_user_type ON users(user_type);
+CREATE INDEX idx_schools_subdomain ON schools(subdomain);
+CREATE INDEX idx_audit_logs_school_user ON audit_logs(school_id, user_id);
+CREATE INDEX idx_audit_logs_created_at ON audit_logs(created_at);
+
+
+-- Academic Years
+CREATE TABLE academic_years (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    year_name VARCHAR(100) NOT NULL, -- e.g., "2024-2025"
+    start_date DATE NOT NULL,
+    end_date DATE NOT NULL,
+    is_current BOOLEAN DEFAULT false,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(school_id, year_name)
+);
+
+-- Terms/Semesters
+CREATE TABLE terms (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    academic_year_id BIGINT REFERENCES academic_years(id) ON DELETE CASCADE,
+    term_name VARCHAR(100) NOT NULL, -- e.g., "Term 1", "Semester 1"
+    term_number INTEGER NOT NULL,
+    start_date DATE NOT NULL,
+    end_date DATE NOT NULL,
+    is_current BOOLEAN DEFAULT false,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(school_id, academic_year_id, term_number)
+);
+
+-- Grades/Classes (e.g., Grade 1, Grade 2, Class 10, etc.)
+CREATE TABLE grades (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    grade_name VARCHAR(100) NOT NULL, -- e.g., "Grade 1", "Class 10"
+    grade_code VARCHAR(20) NOT NULL,
+    grade_order INTEGER NOT NULL, -- For sorting (1, 2, 3...)
+    description TEXT,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(school_id, grade_code)
+);
+
+-- Sections (A, B, C, etc.)
+CREATE TABLE sections (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    grade_id BIGINT REFERENCES grades(id) ON DELETE CASCADE,
+    academic_year_id BIGINT REFERENCES academic_years(id) ON DELETE CASCADE,
+    section_name VARCHAR(50) NOT NULL, -- e.g., "A", "B", "Science"
+    section_code VARCHAR(20) NOT NULL,
+    max_students INTEGER DEFAULT 40,
+    current_strength INTEGER DEFAULT 0,
+    class_teacher_id BIGINT REFERENCES users(id), -- Class teacher
+    room_number VARCHAR(50),
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(school_id, grade_id, academic_year_id, section_code)
+);
+
+-- Subjects
+CREATE TABLE subjects (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    subject_name VARCHAR(255) NOT NULL,
+    subject_code VARCHAR(50) NOT NULL,
+    subject_type VARCHAR(50), -- CORE, ELECTIVE, CO_CURRICULAR
+    description TEXT,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(school_id, subject_code)
+);
+
+-- Grade-Subject mapping (which subjects are taught in which grades)
+CREATE TABLE grade_subjects (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    grade_id BIGINT REFERENCES grades(id) ON DELETE CASCADE,
+    subject_id BIGINT REFERENCES subjects(id) ON DELETE CASCADE,
+    academic_year_id BIGINT REFERENCES academic_years(id) ON DELETE CASCADE,
+    is_mandatory BOOLEAN DEFAULT true,
+    credit_hours INTEGER,
+    total_marks INTEGER DEFAULT 100,
+    passing_marks INTEGER DEFAULT 40,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(school_id, grade_id, subject_id, academic_year_id)
+);
+
+-- Section-Subject-Teacher assignment
+CREATE TABLE section_subjects (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    section_id BIGINT REFERENCES sections(id) ON DELETE CASCADE,
+    subject_id BIGINT REFERENCES subjects(id) ON DELETE CASCADE,
+    teacher_id BIGINT REFERENCES users(id),
+    academic_year_id BIGINT REFERENCES academic_years(id) ON DELETE CASCADE,
+    term_id BIGINT REFERENCES terms(id),
+    periods_per_week INTEGER,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(school_id, section_id, subject_id, academic_year_id)
+);
+
+-- Curriculum/Syllabus
+CREATE TABLE curriculum (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    grade_subject_id BIGINT REFERENCES grade_subjects(id) ON DELETE CASCADE,
+    academic_year_id BIGINT REFERENCES academic_years(id) ON DELETE CASCADE,
+    term_id BIGINT REFERENCES terms(id),
+    chapter_name VARCHAR(255) NOT NULL,
+    chapter_number INTEGER,
+    description TEXT,
+    learning_objectives TEXT,
+    teaching_hours INTEGER,
+    sequence_order INTEGER,
+    is_completed BOOLEAN DEFAULT false,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Grading Scale
+CREATE TABLE grading_scales (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    scale_name VARCHAR(100) NOT NULL,
+    description TEXT,
+    is_default BOOLEAN DEFAULT false,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Grade Scale Details
+CREATE TABLE grade_scale_details (
+    id BIGSERIAL PRIMARY KEY,
+    grading_scale_id BIGINT REFERENCES grading_scales(id) ON DELETE CASCADE,
+    grade_letter VARCHAR(10) NOT NULL, -- A+, A, B+, etc.
+    min_percentage DECIMAL(5,2) NOT NULL,
+    max_percentage DECIMAL(5,2) NOT NULL,
+    grade_point DECIMAL(3,2), -- GPA scale (4.0, 3.7, etc.)
+    description VARCHAR(100), -- Excellent, Good, etc.
+    sequence_order INTEGER,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Exam Types
+CREATE TABLE exam_types (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    exam_type_name VARCHAR(100) NOT NULL, -- Unit Test, Mid-term, Final, etc.
+    exam_code VARCHAR(50) NOT NULL,
+    weightage DECIMAL(5,2), -- Percentage weightage in final grade
+    description TEXT,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(school_id, exam_code)
+);
+
+-- Exams/Assessments
+CREATE TABLE exams (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    exam_type_id BIGINT REFERENCES exam_types(id) ON DELETE CASCADE,
+    academic_year_id BIGINT REFERENCES academic_years(id) ON DELETE CASCADE,
+    term_id BIGINT REFERENCES terms(id),
+    exam_name VARCHAR(255) NOT NULL,
+    exam_code VARCHAR(50),
+    start_date DATE NOT NULL,
+    end_date DATE NOT NULL,
+    grading_scale_id BIGINT REFERENCES grading_scales(id),
+    result_publish_date DATE,
+    is_published BOOLEAN DEFAULT false,
+    remarks TEXT,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Exam Schedule (specific exam for section-subject)
+CREATE TABLE exam_schedules (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    exam_id BIGINT REFERENCES exams(id) ON DELETE CASCADE,
+    section_subject_id BIGINT REFERENCES section_subjects(id) ON DELETE CASCADE,
+    exam_date DATE NOT NULL,
+    start_time TIME NOT NULL,
+    end_time TIME NOT NULL,
+    duration_minutes INTEGER,
+    total_marks DECIMAL(6,2) NOT NULL,
+    passing_marks DECIMAL(6,2) NOT NULL,
+    room_number VARCHAR(50),
+    invigilator_id BIGINT REFERENCES users(id),
+    instructions TEXT,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Student Exam Marks
+CREATE TABLE student_exam_marks (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    exam_schedule_id BIGINT REFERENCES exam_schedules(id) ON DELETE CASCADE,
+    student_id BIGINT REFERENCES users(id) ON DELETE CASCADE,
+    marks_obtained DECIMAL(6,2),
+    total_marks DECIMAL(6,2) NOT NULL,
+    grade_letter VARCHAR(10),
+    grade_point DECIMAL(3,2),
+    is_absent BOOLEAN DEFAULT false,
+    remarks TEXT,
+    entered_by BIGINT REFERENCES users(id),
+    entered_at TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(exam_schedule_id, student_id)
+);
+
+-- Assignments/Homework
+CREATE TABLE assignments (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    section_subject_id BIGINT REFERENCES section_subjects(id) ON DELETE CASCADE,
+    teacher_id BIGINT REFERENCES users(id) ON DELETE CASCADE,
+    title VARCHAR(255) NOT NULL,
+    description TEXT,
+    assignment_date DATE NOT NULL,
+    due_date DATE NOT NULL,
+    max_marks DECIMAL(6,2),
+    attachment_url VARCHAR(500),
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Student Assignment Submissions
+CREATE TABLE assignment_submissions (
+    id BIGSERIAL PRIMARY KEY,
+    assignment_id BIGINT REFERENCES assignments(id) ON DELETE CASCADE,
+    student_id BIGINT REFERENCES users(id) ON DELETE CASCADE,
+    submission_date TIMESTAMP,
+    submission_text TEXT,
+    attachment_url VARCHAR(500),
+    marks_obtained DECIMAL(6,2),
+    feedback TEXT,
+    graded_by BIGINT REFERENCES users(id),
+    graded_at TIMESTAMP,
+    status VARCHAR(50) DEFAULT 'PENDING', -- PENDING, SUBMITTED, GRADED, LATE
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(assignment_id, student_id)
+);
+
+-- Indexes for performance
+CREATE INDEX idx_academic_years_school ON academic_years(school_id);
+CREATE INDEX idx_terms_academic_year ON terms(academic_year_id);
+CREATE INDEX idx_sections_grade_year ON sections(grade_id, academic_year_id);
+CREATE INDEX idx_section_subjects_section ON section_subjects(section_id);
+CREATE INDEX idx_exam_schedules_exam ON exam_schedules(exam_id);
+CREATE INDEX idx_student_exam_marks_student ON student_exam_marks(student_id);
+CREATE INDEX idx_student_exam_marks_exam_schedule ON student_exam_marks(exam_schedule_id);
+CREATE INDEX idx_assignments_section_subject ON assignments(section_subject_id);
+CREATE INDEX idx_assignment_submissions_assignment ON assignment_submissions(assignment_id);
+CREATE INDEX idx_assignment_submissions_student ON assignment_submissions(student_id);
+
+-- Academic Years
+CREATE TABLE academic_years (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    year_name VARCHAR(100) NOT NULL, -- e.g., "2024-2025"
+    start_date DATE NOT NULL,
+    end_date DATE NOT NULL,
+    is_current BOOLEAN DEFAULT false,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(school_id, year_name)
+);
+
+-- Terms/Semesters
+CREATE TABLE terms (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    academic_year_id BIGINT REFERENCES academic_years(id) ON DELETE CASCADE,
+    term_name VARCHAR(100) NOT NULL, -- e.g., "Term 1", "Semester 1"
+    term_number INTEGER NOT NULL,
+    start_date DATE NOT NULL,
+    end_date DATE NOT NULL,
+    is_current BOOLEAN DEFAULT false,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(school_id, academic_year_id, term_number)
+);
+
+-- Grades/Classes (e.g., Grade 1, Grade 2, Class 10, etc.)
+CREATE TABLE grades (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    grade_name VARCHAR(100) NOT NULL, -- e.g., "Grade 1", "Class 10"
+    grade_code VARCHAR(20) NOT NULL,
+    grade_order INTEGER NOT NULL, -- For sorting (1, 2, 3...)
+    description TEXT,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(school_id, grade_code)
+);
+
+-- Sections (A, B, C, etc.)
+CREATE TABLE sections (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    grade_id BIGINT REFERENCES grades(id) ON DELETE CASCADE,
+    academic_year_id BIGINT REFERENCES academic_years(id) ON DELETE CASCADE,
+    section_name VARCHAR(50) NOT NULL, -- e.g., "A", "B", "Science"
+    section_code VARCHAR(20) NOT NULL,
+    max_students INTEGER DEFAULT 40,
+    current_strength INTEGER DEFAULT 0,
+    class_teacher_id BIGINT REFERENCES users(id), -- Class teacher
+    room_number VARCHAR(50),
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(school_id, grade_id, academic_year_id, section_code)
+);
+
+-- Subjects
+CREATE TABLE subjects (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    subject_name VARCHAR(255) NOT NULL,
+    subject_code VARCHAR(50) NOT NULL,
+    subject_type VARCHAR(50), -- CORE, ELECTIVE, CO_CURRICULAR
+    description TEXT,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(school_id, subject_code)
+);
+
+-- Grade-Subject mapping (which subjects are taught in which grades)
+CREATE TABLE grade_subjects (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    grade_id BIGINT REFERENCES grades(id) ON DELETE CASCADE,
+    subject_id BIGINT REFERENCES subjects(id) ON DELETE CASCADE,
+    academic_year_id BIGINT REFERENCES academic_years(id) ON DELETE CASCADE,
+    is_mandatory BOOLEAN DEFAULT true,
+    credit_hours INTEGER,
+    total_marks INTEGER DEFAULT 100,
+    passing_marks INTEGER DEFAULT 40,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(school_id, grade_id, subject_id, academic_year_id)
+);
+
+-- Section-Subject-Teacher assignment
+CREATE TABLE section_subjects (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    section_id BIGINT REFERENCES sections(id) ON DELETE CASCADE,
+    subject_id BIGINT REFERENCES subjects(id) ON DELETE CASCADE,
+    teacher_id BIGINT REFERENCES users(id),
+    academic_year_id BIGINT REFERENCES academic_years(id) ON DELETE CASCADE,
+    term_id BIGINT REFERENCES terms(id),
+    periods_per_week INTEGER,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(school_id, section_id, subject_id, academic_year_id)
+);
+
+-- Curriculum/Syllabus
+CREATE TABLE curriculum (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    grade_subject_id BIGINT REFERENCES grade_subjects(id) ON DELETE CASCADE,
+    academic_year_id BIGINT REFERENCES academic_years(id) ON DELETE CASCADE,
+    term_id BIGINT REFERENCES terms(id),
+    chapter_name VARCHAR(255) NOT NULL,
+    chapter_number INTEGER,
+    description TEXT,
+    learning_objectives TEXT,
+    teaching_hours INTEGER,
+    sequence_order INTEGER,
+    is_completed BOOLEAN DEFAULT false,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Grading Scale
+CREATE TABLE grading_scales (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    scale_name VARCHAR(100) NOT NULL,
+    description TEXT,
+    is_default BOOLEAN DEFAULT false,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Grade Scale Details
+CREATE TABLE grade_scale_details (
+    id BIGSERIAL PRIMARY KEY,
+    grading_scale_id BIGINT REFERENCES grading_scales(id) ON DELETE CASCADE,
+    grade_letter VARCHAR(10) NOT NULL, -- A+, A, B+, etc.
+    min_percentage DECIMAL(5,2) NOT NULL,
+    max_percentage DECIMAL(5,2) NOT NULL,
+    grade_point DECIMAL(3,2), -- GPA scale (4.0, 3.7, etc.)
+    description VARCHAR(100), -- Excellent, Good, etc.
+    sequence_order INTEGER,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Exam Types
+CREATE TABLE exam_types (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    exam_type_name VARCHAR(100) NOT NULL, -- Unit Test, Mid-term, Final, etc.
+    exam_code VARCHAR(50) NOT NULL,
+    weightage DECIMAL(5,2), -- Percentage weightage in final grade
+    description TEXT,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(school_id, exam_code)
+);
+
+-- Exams/Assessments
+CREATE TABLE exams (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    exam_type_id BIGINT REFERENCES exam_types(id) ON DELETE CASCADE,
+    academic_year_id BIGINT REFERENCES academic_years(id) ON DELETE CASCADE,
+    term_id BIGINT REFERENCES terms(id),
+    exam_name VARCHAR(255) NOT NULL,
+    exam_code VARCHAR(50),
+    start_date DATE NOT NULL,
+    end_date DATE NOT NULL,
+    grading_scale_id BIGINT REFERENCES grading_scales(id),
+    result_publish_date DATE,
+    is_published BOOLEAN DEFAULT false,
+    remarks TEXT,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Exam Schedule (specific exam for section-subject)
+CREATE TABLE exam_schedules (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    exam_id BIGINT REFERENCES exams(id) ON DELETE CASCADE,
+    section_subject_id BIGINT REFERENCES section_subjects(id) ON DELETE CASCADE,
+    exam_date DATE NOT NULL,
+    start_time TIME NOT NULL,
+    end_time TIME NOT NULL,
+    duration_minutes INTEGER,
+    total_marks DECIMAL(6,2) NOT NULL,
+    passing_marks DECIMAL(6,2) NOT NULL,
+    room_number VARCHAR(50),
+    invigilator_id BIGINT REFERENCES users(id),
+    instructions TEXT,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Student Exam Marks
+CREATE TABLE student_exam_marks (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    exam_schedule_id BIGINT REFERENCES exam_schedules(id) ON DELETE CASCADE,
+    student_id BIGINT REFERENCES users(id) ON DELETE CASCADE,
+    marks_obtained DECIMAL(6,2),
+    total_marks DECIMAL(6,2) NOT NULL,
+    grade_letter VARCHAR(10),
+    grade_point DECIMAL(3,2),
+    is_absent BOOLEAN DEFAULT false,
+    remarks TEXT,
+    entered_by BIGINT REFERENCES users(id),
+    entered_at TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(exam_schedule_id, student_id)
+);
+
+-- Assignments/Homework
+CREATE TABLE assignments (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    section_subject_id BIGINT REFERENCES section_subjects(id) ON DELETE CASCADE,
+    teacher_id BIGINT REFERENCES users(id) ON DELETE CASCADE,
+    title VARCHAR(255) NOT NULL,
+    description TEXT,
+    assignment_date DATE NOT NULL,
+    due_date DATE NOT NULL,
+    max_marks DECIMAL(6,2),
+    attachment_url VARCHAR(500),
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Student Assignment Submissions
+CREATE TABLE assignment_submissions (
+    id BIGSERIAL PRIMARY KEY,
+    assignment_id BIGINT REFERENCES assignments(id) ON DELETE CASCADE,
+    student_id BIGINT REFERENCES users(id) ON DELETE CASCADE,
+    submission_date TIMESTAMP,
+    submission_text TEXT,
+    attachment_url VARCHAR(500),
+    marks_obtained DECIMAL(6,2),
+    feedback TEXT,
+    graded_by BIGINT REFERENCES users(id),
+    graded_at TIMESTAMP,
+    status VARCHAR(50) DEFAULT 'PENDING', -- PENDING, SUBMITTED, GRADED, LATE
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(assignment_id, student_id)
+);
+
+-- Indexes for performance
+CREATE INDEX idx_academic_years_school ON academic_years(school_id);
+CREATE INDEX idx_terms_academic_year ON terms(academic_year_id);
+CREATE INDEX idx_sections_grade_year ON sections(grade_id, academic_year_id);
+CREATE INDEX idx_section_subjects_section ON section_subjects(section_id);
+CREATE INDEX idx_exam_schedules_exam ON exam_schedules(exam_id);
+CREATE INDEX idx_student_exam_marks_student ON student_exam_marks(student_id);
+CREATE INDEX idx_student_exam_marks_exam_schedule ON student_exam_marks(exam_schedule_id);
+CREATE INDEX idx_assignments_section_subject ON assignments(section_subject_id);
+CREATE INDEX idx_assignment_submissions_assignment ON assignment_submissions(assignment_id);
+CREATE INDEX idx_assignment_submissions_student ON assignment_submissions(student_id);
+
+-- Students (extends users table with student-specific info)
+CREATE TABLE students (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT REFERENCES users(id) ON DELETE CASCADE UNIQUE,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    admission_number VARCHAR(50) UNIQUE NOT NULL,
+    roll_number VARCHAR(50),
+    admission_date DATE NOT NULL,
+    date_of_birth DATE NOT NULL,
+    place_of_birth VARCHAR(255),
+    nationality VARCHAR(100),
+    religion VARCHAR(100),
+    caste VARCHAR(100),
+    category VARCHAR(50), -- GENERAL, OBC, SC, ST, etc.
+    blood_group VARCHAR(10),
+    aadhar_number VARCHAR(20),
+    previous_school VARCHAR(255),
+    previous_class VARCHAR(50),
+    transfer_certificate_number VARCHAR(100),
+    medical_conditions TEXT,
+    allergies TEXT,
+    emergency_contact_name VARCHAR(255),
+    emergency_contact_phone VARCHAR(20),
+    emergency_contact_relation VARCHAR(100),
+    student_photo_url VARCHAR(500),
+    current_status VARCHAR(50) DEFAULT 'ACTIVE', -- ACTIVE, INACTIVE, ALUMNI, TRANSFERRED, EXPELLED
+    is_transport_required BOOLEAN DEFAULT false,
+    is_hostel_required BOOLEAN DEFAULT false,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Parents/Guardians
+CREATE TABLE guardians (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT REFERENCES users(id) ON DELETE CASCADE UNIQUE,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    guardian_type VARCHAR(50) NOT NULL, -- FATHER, MOTHER, LEGAL_GUARDIAN
+    occupation VARCHAR(255),
+    organization VARCHAR(255),
+    designation VARCHAR(255),
+    annual_income DECIMAL(15,2),
+    qualification VARCHAR(255),
+    office_address TEXT,
+    office_phone VARCHAR(20),
+    photo_url VARCHAR(500),
+    is_primary_contact BOOLEAN DEFAULT false,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Student-Guardian Relationship
+CREATE TABLE student_guardians (
+    id BIGSERIAL PRIMARY KEY,
+    student_id BIGINT REFERENCES students(id) ON DELETE CASCADE,
+    guardian_id BIGINT REFERENCES guardians(id) ON DELETE CASCADE,
+    relationship VARCHAR(50) NOT NULL, -- FATHER, MOTHER, GUARDIAN, etc.
+    is_primary BOOLEAN DEFAULT false,
+    can_pickup BOOLEAN DEFAULT true,
+    can_authorize BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(student_id, guardian_id)
+);
+
+-- Student Addresses
+CREATE TABLE student_addresses (
+    id BIGSERIAL PRIMARY KEY,
+    student_id BIGINT REFERENCES students(id) ON DELETE CASCADE,
+    address_type VARCHAR(50) NOT NULL, -- PERMANENT, CURRENT, CORRESPONDENCE
+    address_line1 VARCHAR(255) NOT NULL,
+    address_line2 VARCHAR(255),
+    city VARCHAR(100) NOT NULL,
+    state VARCHAR(100) NOT NULL,
+    country VARCHAR(100) NOT NULL,
+    postal_code VARCHAR(20) NOT NULL,
+    is_primary BOOLEAN DEFAULT false,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Student Enrollment (Section Assignment)
+CREATE TABLE student_enrollments (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    student_id BIGINT REFERENCES students(id) ON DELETE CASCADE,
+    section_id BIGINT REFERENCES sections(id) ON DELETE CASCADE,
+    academic_year_id BIGINT REFERENCES academic_years(id) ON DELETE CASCADE,
+    roll_number VARCHAR(50),
+    enrollment_date DATE NOT NULL,
+    enrollment_status VARCHAR(50) DEFAULT 'ACTIVE', -- ACTIVE, PROMOTED, DETAINED, TRANSFERRED, COMPLETED
+    promotion_status VARCHAR(50), -- PROMOTED, DETAINED, NULL
+    remarks TEXT,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(student_id, academic_year_id)
+);
+
+-- Student Documents
+CREATE TABLE student_documents (
+    id BIGSERIAL PRIMARY KEY,
+    student_id BIGINT REFERENCES students(id) ON DELETE CASCADE,
+    document_type VARCHAR(100) NOT NULL, -- BIRTH_CERTIFICATE, AADHAR, TRANSFER_CERTIFICATE, etc.
+    document_name VARCHAR(255) NOT NULL,
+    document_url VARCHAR(500) NOT NULL,
+    document_number VARCHAR(100),
+    issue_date DATE,
+    expiry_date DATE,
+    uploaded_by BIGINT REFERENCES users(id),
+    uploaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Siblings
+CREATE TABLE student_siblings (
+    id BIGSERIAL PRIMARY KEY,
+    student_id BIGINT REFERENCES students(id) ON DELETE CASCADE,
+    sibling_student_id BIGINT REFERENCES students(id) ON DELETE CASCADE,
+    relationship VARCHAR(50), -- BROTHER, SISTER
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(student_id, sibling_student_id),
+    CHECK (student_id != sibling_student_id)
+);
+
+-- Student Health Records
+CREATE TABLE student_health_records (
+    id BIGSERIAL PRIMARY KEY,
+    student_id BIGINT REFERENCES students(id) ON DELETE CASCADE,
+    checkup_date DATE NOT NULL,
+    height DECIMAL(5,2), -- in cm
+    weight DECIMAL(5,2), -- in kg
+    bmi DECIMAL(5,2),
+    vision_left VARCHAR(50),
+    vision_right VARCHAR(50),
+    blood_pressure VARCHAR(20),
+    dental_checkup TEXT,
+    general_health TEXT,
+    doctor_name VARCHAR(255),
+    doctor_remarks TEXT,
+    next_checkup_date DATE,
+    created_by BIGINT REFERENCES users(id),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Student Achievements
+CREATE TABLE student_achievements (
+    id BIGSERIAL PRIMARY KEY,
+    student_id BIGINT REFERENCES students(id) ON DELETE CASCADE,
+    achievement_type VARCHAR(100) NOT NULL, -- ACADEMIC, SPORTS, CULTURAL, etc.
+    title VARCHAR(255) NOT NULL,
+    description TEXT,
+    achievement_date DATE NOT NULL,
+    level VARCHAR(50), -- SCHOOL, DISTRICT, STATE, NATIONAL, INTERNATIONAL
+    position VARCHAR(50), -- 1st, 2nd, 3rd, Participant
+    certificate_url VARCHAR(500),
+    created_by BIGINT REFERENCES users(id),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Student Disciplinary Records
+CREATE TABLE student_disciplinary_records (
+    id BIGSERIAL PRIMARY KEY,
+    student_id BIGINT REFERENCES students(id) ON DELETE CASCADE,
+    incident_date DATE NOT NULL,
+    incident_type VARCHAR(100) NOT NULL, -- BEHAVIORAL, ACADEMIC, ATTENDANCE
+    severity VARCHAR(50), -- MINOR, MODERATE, MAJOR
+    description TEXT NOT NULL,
+    action_taken TEXT,
+    reported_by BIGINT REFERENCES users(id),
+    parent_notified BOOLEAN DEFAULT false,
+    parent_notified_date DATE,
+    follow_up_required BOOLEAN DEFAULT false,
+    follow_up_date DATE,
+    status VARCHAR(50) DEFAULT 'OPEN', -- OPEN, RESOLVED, CLOSED
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Student Promotions History
+CREATE TABLE student_promotions (
+    id BIGSERIAL PRIMARY KEY,
+    student_id BIGINT REFERENCES students(id) ON DELETE CASCADE,
+    from_grade_id BIGINT REFERENCES grades(id),
+    to_grade_id BIGINT REFERENCES grades(id),
+    from_section_id BIGINT REFERENCES sections(id),
+    to_section_id BIGINT REFERENCES sections(id),
+    from_academic_year_id BIGINT REFERENCES academic_years(id),
+    to_academic_year_id BIGINT REFERENCES academic_years(id),
+    promotion_status VARCHAR(50) NOT NULL, -- PROMOTED, DETAINED
+    promotion_date DATE NOT NULL,
+    remarks TEXT,
+    approved_by BIGINT REFERENCES users(id),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Student Transfer/Leaving
+CREATE TABLE student_transfers (
+    id BIGSERIAL PRIMARY KEY,
+    student_id BIGINT REFERENCES students(id) ON DELETE CASCADE,
+    transfer_type VARCHAR(50) NOT NULL, -- TRANSFER_OUT, WITHDRAWAL, COMPLETION
+    transfer_date DATE NOT NULL,
+    reason TEXT,
+    transfer_to_school VARCHAR(255),
+    transfer_certificate_number VARCHAR(100),
+    transfer_certificate_date DATE,
+    transfer_certificate_url VARCHAR(500),
+    final_dues_cleared BOOLEAN DEFAULT false,
+    no_objection_certificate BOOLEAN DEFAULT false,
+    processed_by BIGINT REFERENCES users(id),
+    approved_by BIGINT REFERENCES users(id),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Student ID Cards
+CREATE TABLE student_id_cards (
+    id BIGSERIAL PRIMARY KEY,
+    student_id BIGINT REFERENCES students(id) ON DELETE CASCADE,
+    academic_year_id BIGINT REFERENCES academic_years(id) ON DELETE CASCADE,
+    card_number VARCHAR(100) UNIQUE NOT NULL,
+    issue_date DATE NOT NULL,
+    expiry_date DATE,
+    barcode VARCHAR(255),
+    qr_code TEXT,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(student_id, academic_year_id)
+);
+
+-- Admission Applications (for new admissions workflow)
+CREATE TABLE admission_applications (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    application_number VARCHAR(50) UNIQUE NOT NULL,
+    application_date DATE NOT NULL,
+    academic_year_id BIGINT REFERENCES academic_years(id),
+    grade_id BIGINT REFERENCES grades(id),
+
+    -- Student Details
+    first_name VARCHAR(100) NOT NULL,
+    last_name VARCHAR(100) NOT NULL,
+    date_of_birth DATE NOT NULL,
+    gender VARCHAR(10) NOT NULL,
+    email VARCHAR(255),
+    phone VARCHAR(20),
+    nationality VARCHAR(100),
+    religion VARCHAR(100),
+    category VARCHAR(50),
+    blood_group VARCHAR(10),
+
+    -- Guardian Details
+    father_name VARCHAR(255),
+    father_phone VARCHAR(20),
+    father_email VARCHAR(255),
+    father_occupation VARCHAR(255),
+    mother_name VARCHAR(255),
+    mother_phone VARCHAR(20),
+    mother_email VARCHAR(255),
+    mother_occupation VARCHAR(255),
+
+    -- Address
+    current_address TEXT,
+    permanent_address TEXT,
+    city VARCHAR(100),
+    state VARCHAR(100),
+    postal_code VARCHAR(20),
+
+    -- Previous Education
+    previous_school VARCHAR(255),
+    previous_class VARCHAR(50),
+
+    -- Application Status
+    application_status VARCHAR(50) DEFAULT 'SUBMITTED', -- SUBMITTED, UNDER_REVIEW, APPROVED, REJECTED, ENROLLED
+    interview_scheduled BOOLEAN DEFAULT false,
+    interview_date DATE,
+    interview_time TIME,
+    interview_remarks TEXT,
+
+    admission_test_required BOOLEAN DEFAULT false,
+    admission_test_date DATE,
+    admission_test_score DECIMAL(5,2),
+    admission_test_remarks TEXT,
+
+    rejection_reason TEXT,
+    approved_by BIGINT REFERENCES users(id),
+    approved_date DATE,
+
+    student_id BIGINT REFERENCES students(id), -- Set after enrollment
+
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Indexes for performance
+CREATE INDEX idx_students_school ON students(school_id);
+CREATE INDEX idx_students_user ON students(user_id);
+CREATE INDEX idx_students_admission_number ON students(admission_number);
+CREATE INDEX idx_students_status ON students(current_status);
+CREATE INDEX idx_guardians_school ON guardians(school_id);
+CREATE INDEX idx_student_enrollments_student ON student_enrollments(student_id);
+CREATE INDEX idx_student_enrollments_section ON student_enrollments(section_id);
+CREATE INDEX idx_student_enrollments_academic_year ON student_enrollments(academic_year_id);
+CREATE INDEX idx_student_documents_student ON student_documents(student_id);
+CREATE INDEX idx_admission_applications_school ON admission_applications(school_id);
+CREATE INDEX idx_admission_applications_status ON admission_applications(application_status);
+
+
+-- Fee Categories (Types of fees)
+CREATE TABLE fee_categories (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    category_name VARCHAR(255) NOT NULL,
+    category_code VARCHAR(50) NOT NULL,
+    description TEXT,
+    is_mandatory BOOLEAN DEFAULT true,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(school_id, category_code)
+);
+
+-- Fee Structures (Fee plans for different grades/categories)
+CREATE TABLE fee_structures (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    structure_name VARCHAR(255) NOT NULL,
+    academic_year_id BIGINT REFERENCES academic_years(id) ON DELETE CASCADE,
+    grade_id BIGINT REFERENCES grades(id),
+    applicable_to VARCHAR(50), -- ALL, GRADE_SPECIFIC, CATEGORY_SPECIFIC
+    student_category VARCHAR(50), -- GENERAL, SC, ST, OBC, etc.
+    description TEXT,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Fee Structure Items (Individual fee components in a structure)
+CREATE TABLE fee_structure_items (
+    id BIGSERIAL PRIMARY KEY,
+    fee_structure_id BIGINT REFERENCES fee_structures(id) ON DELETE CASCADE,
+    fee_category_id BIGINT REFERENCES fee_categories(id) ON DELETE CASCADE,
+    amount DECIMAL(10,2) NOT NULL,
+    payment_frequency VARCHAR(50), -- ONE_TIME, MONTHLY, QUARTERLY, HALF_YEARLY, YEARLY
+    due_day INTEGER, -- Day of month for recurring fees
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(fee_structure_id, fee_category_id)
+);
+
+-- Student Fee Assignments (Which fee structure applies to which student)
+CREATE TABLE student_fee_assignments (
+    id BIGSERIAL PRIMARY KEY,
+    student_id BIGINT REFERENCES students(id) ON DELETE CASCADE,
+    fee_structure_id BIGINT REFERENCES fee_structures(id) ON DELETE CASCADE,
+    academic_year_id BIGINT REFERENCES academic_years(id) ON DELETE CASCADE,
+    discount_percentage DECIMAL(5,2) DEFAULT 0,
+    discount_amount DECIMAL(10,2) DEFAULT 0,
+    discount_reason TEXT,
+    is_active BOOLEAN DEFAULT true,
+    assigned_date DATE NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(student_id, academic_year_id)
+);
+
+-- Fee Invoices/Bills
+CREATE TABLE fee_invoices (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    student_id BIGINT REFERENCES students(id) ON DELETE CASCADE,
+    academic_year_id BIGINT REFERENCES academic_years(id) ON DELETE CASCADE,
+    invoice_number VARCHAR(100) UNIQUE NOT NULL,
+    invoice_date DATE NOT NULL,
+    due_date DATE NOT NULL,
+    total_amount DECIMAL(10,2) NOT NULL,
+    discount_amount DECIMAL(10,2) DEFAULT 0,
+    tax_amount DECIMAL(10,2) DEFAULT 0,
+    net_amount DECIMAL(10,2) NOT NULL,
+    paid_amount DECIMAL(10,2) DEFAULT 0,
+    balance_amount DECIMAL(10,2) NOT NULL,
+    payment_status VARCHAR(50) DEFAULT 'PENDING', -- PENDING, PARTIAL, PAID, OVERDUE
+    remarks TEXT,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Fee Invoice Items
+CREATE TABLE fee_invoice_items (
+    id BIGSERIAL PRIMARY KEY,
+    fee_invoice_id BIGINT REFERENCES fee_invoices(id) ON DELETE CASCADE,
+    fee_category_id BIGINT REFERENCES fee_categories(id),
+    description VARCHAR(255) NOT NULL,
+    amount DECIMAL(10,2) NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Fee Payments
+CREATE TABLE fee_payments (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    student_id BIGINT REFERENCES students(id) ON DELETE CASCADE,
+    fee_invoice_id BIGINT REFERENCES fee_invoices(id) ON DELETE CASCADE,
+    receipt_number VARCHAR(100) UNIQUE NOT NULL,
+    payment_date DATE NOT NULL,
+    payment_amount DECIMAL(10,2) NOT NULL,
+    payment_method VARCHAR(50) NOT NULL, -- CASH, CHEQUE, CARD, UPI, NET_BANKING, etc.
+
+    -- Payment method specific details
+    transaction_id VARCHAR(255),
+    cheque_number VARCHAR(100),
+    cheque_date DATE,
+    bank_name VARCHAR(255),
+    card_last_four VARCHAR(4),
+    upi_id VARCHAR(255),
+
+    payment_status VARCHAR(50) DEFAULT 'SUCCESS', -- SUCCESS, PENDING, FAILED, CANCELLED
+    payment_gateway VARCHAR(100),
+    gateway_response TEXT,
+
+    remarks TEXT,
+    collected_by BIGINT REFERENCES users(id),
+    approved_by BIGINT REFERENCES users(id),
+
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Fee Discounts/Scholarships
+CREATE TABLE fee_discounts (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    discount_name VARCHAR(255) NOT NULL,
+    discount_code VARCHAR(50) NOT NULL,
+    discount_type VARCHAR(50) NOT NULL, -- PERCENTAGE, FIXED_AMOUNT
+    discount_value DECIMAL(10,2) NOT NULL,
+    applicable_to VARCHAR(50), -- ALL, SPECIFIC_STUDENTS, CATEGORY_BASED
+    category VARCHAR(50), -- SC, ST, OBC, MERIT, SIBLING, etc.
+    description TEXT,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(school_id, discount_code)
+);
+
+-- Fee Reminders
+CREATE TABLE fee_reminders (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    student_id BIGINT REFERENCES students(id) ON DELETE CASCADE,
+    fee_invoice_id BIGINT REFERENCES fee_invoices(id) ON DELETE CASCADE,
+    reminder_date DATE NOT NULL,
+    reminder_type VARCHAR(50), -- EMAIL, SMS, NOTIFICATION, CALL
+    message TEXT,
+    is_sent BOOLEAN DEFAULT false,
+    sent_at TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Fee Refunds
+CREATE TABLE fee_refunds (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    student_id BIGINT REFERENCES students(id) ON DELETE CASCADE,
+    fee_payment_id BIGINT REFERENCES fee_payments(id) ON DELETE CASCADE,
+    refund_number VARCHAR(100) UNIQUE NOT NULL,
+    refund_date DATE NOT NULL,
+    refund_amount DECIMAL(10,2) NOT NULL,
+    refund_method VARCHAR(50), -- CASH, CHEQUE, BANK_TRANSFER
+    refund_reason TEXT NOT NULL,
+    transaction_id VARCHAR(255),
+    approved_by BIGINT REFERENCES users(id),
+    processed_by BIGINT REFERENCES users(id),
+    status VARCHAR(50) DEFAULT 'PENDING', -- PENDING, APPROVED, PROCESSED, REJECTED
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Fee Late Payment Penalties
+CREATE TABLE fee_late_penalties (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    penalty_name VARCHAR(255) NOT NULL,
+    penalty_type VARCHAR(50), -- PERCENTAGE, FIXED_AMOUNT, DAILY_PERCENTAGE
+    penalty_value DECIMAL(10,2) NOT NULL,
+    grace_period_days INTEGER DEFAULT 0,
+    max_penalty_amount DECIMAL(10,2),
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Indexes for performance
+CREATE INDEX idx_fee_invoices_student ON fee_invoices(student_id);
+CREATE INDEX idx_fee_invoices_status ON fee_invoices(payment_status);
+CREATE INDEX idx_fee_invoices_due_date ON fee_invoices(due_date);
+CREATE INDEX idx_fee_payments_student ON fee_payments(student_id);
+CREATE INDEX idx_fee_payments_invoice ON fee_payments(fee_invoice_id);
+CREATE INDEX idx_fee_payments_date ON fee_payments(payment_date);
+CREATE INDEX idx_student_fee_assignments_student ON student_fee_assignments(student_id);
+
+
+-- Staff (extends users table with staff-specific info)
+CREATE TABLE staff (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT REFERENCES users(id) ON DELETE CASCADE UNIQUE,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    employee_id VARCHAR(50) UNIQUE NOT NULL,
+    department_id BIGINT REFERENCES departments(id),
+    designation_id BIGINT REFERENCES designations(id),
+
+    -- Personal Details
+    date_of_birth DATE NOT NULL,
+    place_of_birth VARCHAR(255),
+    nationality VARCHAR(100),
+    religion VARCHAR(100),
+    caste VARCHAR(100),
+    category VARCHAR(50),
+    blood_group VARCHAR(10),
+    marital_status VARCHAR(50), -- SINGLE, MARRIED, DIVORCED, WIDOWED
+    aadhar_number VARCHAR(20),
+    pan_number VARCHAR(20),
+
+    -- Employment Details
+    employment_type VARCHAR(50), -- PERMANENT, TEMPORARY, CONTRACT, PART_TIME
+    date_of_joining DATE NOT NULL,
+    date_of_leaving DATE,
+    probation_end_date DATE,
+    confirmation_date DATE,
+
+    -- Qualification
+    highest_qualification VARCHAR(255),
+    specialization VARCHAR(255),
+    experience_years INTEGER,
+    previous_organization VARCHAR(255),
+
+    -- Contact & Emergency
+    emergency_contact_name VARCHAR(255),
+    emergency_contact_phone VARCHAR(20),
+    emergency_contact_relation VARCHAR(100),
+
+    -- Bank Details
+    bank_name VARCHAR(255),
+    account_number VARCHAR(50),
+    ifsc_code VARCHAR(20),
+    pan_card_url VARCHAR(500),
+    aadhar_card_url VARCHAR(500),
+
+    -- Status
+    current_status VARCHAR(50) DEFAULT 'ACTIVE', -- ACTIVE, INACTIVE, ON_LEAVE, SUSPENDED, RESIGNED, TERMINATED
+
+    staff_photo_url VARCHAR(500),
+    resume_url VARCHAR(500),
+
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Departments
+CREATE TABLE departments (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    department_name VARCHAR(255) NOT NULL,
+    department_code VARCHAR(50) NOT NULL,
+    head_of_department BIGINT REFERENCES staff(id),
+    description TEXT,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(school_id, department_code)
+);
+
+-- Designations
+CREATE TABLE designations (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    designation_name VARCHAR(255) NOT NULL,
+    designation_code VARCHAR(50) NOT NULL,
+    level INTEGER, -- Hierarchy level
+    description TEXT,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(school_id, designation_code)
+);
+
+-- Staff Addresses
+CREATE TABLE staff_addresses (
+    id BIGSERIAL PRIMARY KEY,
+    staff_id BIGINT REFERENCES staff(id) ON DELETE CASCADE,
+    address_type VARCHAR(50) NOT NULL, -- PERMANENT, CURRENT
+    address_line1 VARCHAR(255) NOT NULL,
+    address_line2 VARCHAR(255),
+    city VARCHAR(100) NOT NULL,
+    state VARCHAR(100) NOT NULL,
+    country VARCHAR(100) NOT NULL,
+    postal_code VARCHAR(20) NOT NULL,
+    is_primary BOOLEAN DEFAULT false,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Staff Documents
+CREATE TABLE staff_documents (
+    id BIGSERIAL PRIMARY KEY,
+    staff_id BIGINT REFERENCES staff(id) ON DELETE CASCADE,
+    document_type VARCHAR(100) NOT NULL,
+    document_name VARCHAR(255) NOT NULL,
+    document_url VARCHAR(500) NOT NULL,
+    document_number VARCHAR(100),
+    issue_date DATE,
+    expiry_date DATE,
+    uploaded_by BIGINT REFERENCES users(id),
+    uploaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Staff Qualifications
+CREATE TABLE staff_qualifications (
+    id BIGSERIAL PRIMARY KEY,
+    staff_id BIGINT REFERENCES staff(id) ON DELETE CASCADE,
+    qualification_type VARCHAR(100) NOT NULL, -- DEGREE, DIPLOMA, CERTIFICATE
+    qualification_name VARCHAR(255) NOT NULL,
+    institution VARCHAR(255),
+    board_university VARCHAR(255),
+    year_of_passing INTEGER,
+    percentage_grade VARCHAR(20),
+    certificate_url VARCHAR(500),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Staff Experience
+CREATE TABLE staff_experience (
+    id BIGSERIAL PRIMARY KEY,
+    staff_id BIGINT REFERENCES staff(id) ON DELETE CASCADE,
+    organization_name VARCHAR(255) NOT NULL,
+    designation VARCHAR(255) NOT NULL,
+    from_date DATE NOT NULL,
+    to_date DATE,
+    is_current BOOLEAN DEFAULT false,
+    responsibilities TEXT,
+    reason_for_leaving TEXT,
+    certificate_url VARCHAR(500),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Staff Attendance
+CREATE TABLE staff_attendance (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    staff_id BIGINT REFERENCES staff(id) ON DELETE CASCADE,
+    attendance_date DATE NOT NULL,
+    check_in_time TIME,
+    check_out_time TIME,
+    attendance_status VARCHAR(50) NOT NULL, -- PRESENT, ABSENT, HALF_DAY, LATE, ON_LEAVE
+    working_hours DECIMAL(4,2),
+    overtime_hours DECIMAL(4,2),
+    remarks TEXT,
+    marked_by BIGINT REFERENCES users(id),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(staff_id, attendance_date)
+);
+
+-- Staff Leave Types
+CREATE TABLE leave_types (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    leave_type_name VARCHAR(100) NOT NULL,
+    leave_code VARCHAR(50) NOT NULL,
+    total_days_per_year INTEGER,
+    is_paid BOOLEAN DEFAULT true,
+    is_carry_forward BOOLEAN DEFAULT false,
+    max_consecutive_days INTEGER,
+    description TEXT,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(school_id, leave_code)
+);
+
+-- Staff Leave Balance
+CREATE TABLE staff_leave_balance (
+    id BIGSERIAL PRIMARY KEY,
+    staff_id BIGINT REFERENCES staff(id) ON DELETE CASCADE,
+    leave_type_id BIGINT REFERENCES leave_types(id) ON DELETE CASCADE,
+    academic_year_id BIGINT REFERENCES academic_years(id) ON DELETE CASCADE,
+    total_allocated DECIMAL(5,2) NOT NULL,
+    used_leaves DECIMAL(5,2) DEFAULT 0,
+    available_leaves DECIMAL(5,2) NOT NULL,
+    carried_forward DECIMAL(5,2) DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(staff_id, leave_type_id, academic_year_id)
+);
+
+-- Staff Leave Applications
+CREATE TABLE staff_leave_applications (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    staff_id BIGINT REFERENCES staff(id) ON DELETE CASCADE,
+    leave_type_id BIGINT REFERENCES leave_types(id) ON DELETE CASCADE,
+    application_number VARCHAR(100) UNIQUE NOT NULL,
+    from_date DATE NOT NULL,
+    to_date DATE NOT NULL,
+    total_days DECIMAL(5,2) NOT NULL,
+    reason TEXT NOT NULL,
+    attachment_url VARCHAR(500),
+    application_status VARCHAR(50) DEFAULT 'PENDING', -- PENDING, APPROVED, REJECTED, CANCELLED
+    applied_on DATE NOT NULL,
+    reviewed_by BIGINT REFERENCES users(id),
+    reviewed_on DATE,
+    reviewer_remarks TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Salary Components
+CREATE TABLE salary_components (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    component_name VARCHAR(255) NOT NULL,
+    component_code VARCHAR(50) NOT NULL,
+    component_type VARCHAR(50) NOT NULL, -- EARNING, DEDUCTION
+    calculation_type VARCHAR(50), -- FIXED, PERCENTAGE, ATTENDANCE_BASED
+    is_taxable BOOLEAN DEFAULT true,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(school_id, component_code)
+);
+
+-- Staff Salary Structure
+CREATE TABLE staff_salary_structures (
+    id BIGSERIAL PRIMARY KEY,
+    staff_id BIGINT REFERENCES staff(id) ON DELETE CASCADE,
+    effective_from DATE NOT NULL,
+    effective_to DATE,
+    basic_salary DECIMAL(10,2) NOT NULL,
+    gross_salary DECIMAL(10,2) NOT NULL,
+    total_deductions DECIMAL(10,2) DEFAULT 0,
+    net_salary DECIMAL(10,2) NOT NULL,
+    is_active BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Salary Structure Components
+CREATE TABLE salary_structure_components (
+    id BIGSERIAL PRIMARY KEY,
+    salary_structure_id BIGINT REFERENCES staff_salary_structures(id) ON DELETE CASCADE,
+    salary_component_id BIGINT REFERENCES salary_components(id),
+    amount DECIMAL(10,2) NOT NULL,
+    percentage DECIMAL(5,2),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Payroll
+CREATE TABLE payroll (
+    id BIGSERIAL PRIMARY KEY,
+    school_id BIGINT REFERENCES schools(id) ON DELETE CASCADE,
+    staff_id BIGINT REFERENCES staff(id) ON DELETE CASCADE,
+    payroll_month INTEGER NOT NULL, -- 1-12
+    payroll_year INTEGER NOT NULL,
+    payment_date DATE,
+
+    basic_salary DECIMAL(10,2) NOT NULL,
+    total_earnings DECIMAL(10,2) NOT NULL,
+    total_deductions DECIMAL(10,2) NOT NULL,
+    net_salary DECIMAL(10,2) NOT NULL,
+
+    working_days INTEGER,
+    present_days DECIMAL(5,2),
+    leave_days DECIMAL(5,2),
+    absent_days DECIMAL(5,2),
+    overtime_hours DECIMAL(5,2),
+
+    payroll_status VARCHAR(50) DEFAULT 'PENDING', -- PENDING, PROCESSED, PAID
+    payment_method VARCHAR(50), -- BANK_TRANSFER, CASH, CHEQUE
+    transaction_id VARCHAR(255),
+
+    remarks TEXT,
+    processed_by BIGINT REFERENCES users(id),
+    approved_by BIGINT REFERENCES users(id),
+
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(staff_id, payroll_month, payroll_year)
+);
+
+-- Payroll Components (Earnings/Deductions breakdown)
+CREATE TABLE payroll_components (
+    id BIGSERIAL PRIMARY KEY,
+    payroll_id BIGINT REFERENCES payroll(id) ON DELETE CASCADE,
+    salary_component_id BIGINT REFERENCES salary_components(id),
+    component_name VARCHAR(255) NOT NULL,
+    component_type VARCHAR(50) NOT NULL, -- EARNING, DEDUCTION
+    amount DECIMAL(10,2) NOT NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Staff Performance Reviews
+CREATE TABLE staff_performance_reviews (
+    id BIGSERIAL PRIMARY KEY,
+    staff_id BIGINT REFERENCES staff(id) ON DELETE CASCADE,
+    review_period_from DATE NOT NULL,
+    review_period_to DATE NOT NULL,
+    review_type VARCHAR(50), -- ANNUAL, HALF_YEARLY, QUARTERLY, PROBATION
+    overall_rating DECIMAL(3,2),
+    strengths TEXT,
+    areas_of_improvement TEXT,
+    goals_for_next_period TEXT,
+    reviewer_id BIGINT REFERENCES users(id),
+    review_date DATE,
+    status VARCHAR(50) DEFAULT 'DRAFT', -- DRAFT, SUBMITTED, ACKNOWLEDGED
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Staff Training/Professional Development
+CREATE TABLE staff_training (
+    id BIGSERIAL PRIMARY KEY,
+    staff_id BIGINT REFERENCES staff(id) ON DELETE CASCADE,
+    training_name VARCHAR(255) NOT NULL,
+    training_type VARCHAR(100), -- WORKSHOP, SEMINAR, CERTIFICATION, ONLINE_COURSE
+    training_provider VARCHAR(255),
+    from_date DATE NOT NULL,
+    to_date DATE NOT NULL,
+    duration_hours INTEGER,
+    certificate_received BOOLEAN DEFAULT false,
+    certificate_url VARCHAR(500),
+    remarks TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Indexes for performance
+CREATE INDEX idx_staff_school ON staff(school_id);
+CREATE INDEX idx_staff_user ON staff(user_id);
+CREATE INDEX idx_staff_employee_id ON staff(employee_id);
+CREATE INDEX idx_staff_status ON staff(current_status);
+CREATE INDEX idx_staff_attendance_staff ON staff_attendance(staff_id);
+CREATE INDEX idx_staff_attendance_date ON staff_attendance(attendance_date);
+CREATE INDEX idx_payroll_staff ON payroll(staff_id);
+CREATE INDEX idx_payroll_month_year ON payroll(payroll_month, payroll_year);
+CREATE INDEX idx_leave_applications_staff ON staff_leave_applications(staff_id);
+CREATE INDEX idx_leave_applications_status ON staff_leave_applications(application_status);
+
+
+
