@@ -11,7 +11,7 @@ import java.math.BigDecimal;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-class StudentRankInfo {
+public class StudentRankInfo {
     private Long studentId;
     private String studentName;
     private String admissionNumber;

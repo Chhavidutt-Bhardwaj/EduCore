@@ -11,7 +11,7 @@ import java.math.BigDecimal;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-class GradeScaleDetailResponse {
+public class GradeScaleDetailResponse {
     private Long id;
     private String gradeLetter;
     private BigDecimal minPercentage;

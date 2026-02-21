@@ -18,4 +18,7 @@ public class GradeSubmissionRequest {
 
     @Size(max = 2000, message = "Feedback cannot exceed 2000 characters")
     private String feedback;
+
+    @NotNull
+    private Long gradedBy;
 }

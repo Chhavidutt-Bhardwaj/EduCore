@@ -11,7 +11,7 @@ import java.util.List;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-class TermPerformance {
+public class TermPerformance {
     private String termName;
     private List<ExamPerformanceSummary> exams;
     private Double averagePercentage;

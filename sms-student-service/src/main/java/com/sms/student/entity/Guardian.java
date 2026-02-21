@@ -1,8 +1,6 @@
 package com.sms.student.entity;
 
-import com.sms.student.enums.GuardianType;
-import com.sms.user.entity.School;
-import com.sms.user.entity.User;
+import com.sms.student.enums.GuardianRelation;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -13,11 +11,15 @@ import org.hibernate.annotations.UpdateTimestamp;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.List;
 
 @Entity
-@Table(name = "guardians")
+@Table(name = "guardians",
+       indexes = {
+           @Index(name = "idx_guardian_school", columnList = "school_id"),
+           @Index(name = "idx_guardian_student", columnList = "student_id"),
+           @Index(name = "idx_guardian_user", columnList = "user_id"),
+           @Index(name = "idx_guardian_primary", columnList = "is_primary")
+       })
 @Data
 @Builder
 @NoArgsConstructor
@@ -28,41 +30,63 @@ public class Guardian {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     
-    @OneToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "user_id", unique = true, nullable = false)
-    private User user;
+    @Column(name = "school_id", nullable = false)
+    private Long schoolId; // ✅ Reference only
     
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "school_id", nullable = false)
-    private School school;
+    @Column(name = "student_id", nullable = false)
+    private Long studentId; // ✅ Reference only
+    
+    @Column(name = "user_id")
+    private Long userId; // ✅ Reference only (optional)
+    
+    @Column(name = "first_name", nullable = false)
+    private String firstName;
+    
+    @Column(name = "last_name", nullable = false)
+    private String lastName;
     
     @Enumerated(EnumType.STRING)
-    @Column(name = "guardian_type", nullable = false)
-    private GuardianType guardianType;
+    @Column(nullable = false, length = 20)
+    private GuardianRelation relation;
     
+    @Column(name = "phone_number", nullable = false, length = 20)
+    private String phoneNumber;
+    
+    @Column(length = 100)
+    private String email;
+    
+    @Column(length = 200)
     private String occupation;
+    
+    @Column(length = 200)
     private String organization;
+    
+    @Column(length = 100)
     private String designation;
     
     @Column(name = "annual_income", precision = 15, scale = 2)
     private BigDecimal annualIncome;
     
+    @Column(length = 100)
     private String qualification;
+    
+    @Column(columnDefinition = "TEXT")
+    private String address;
     
     @Column(name = "office_address", columnDefinition = "TEXT")
     private String officeAddress;
     
-    @Column(name = "office_phone")
+    @Column(name = "office_phone", length = 20)
     private String officePhone;
     
-    @Column(name = "photo_url", length = 500)
-    private String photoUrl;
+    @Column(name = "is_primary")
+    private Boolean isPrimary = false;
     
-    @Column(name = "is_primary_contact")
-    private Boolean isPrimaryContact = false;
+    @Column(name = "is_emergency_contact")
+    private Boolean isEmergencyContact = false;
     
-    @OneToMany(mappedBy = "guardian", cascade = CascadeType.ALL, orphanRemoval = true)
-    private List<StudentGuardian> students = new ArrayList<>();
+    @Column(name = "profile_picture_url", length = 500)
+    private String profilePictureUrl;
     
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
@@ -71,5 +95,8 @@ public class Guardian {
     @UpdateTimestamp
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
+    
+    public String getFullName() {
+        return firstName + " " + lastName;
+    }
 }
-

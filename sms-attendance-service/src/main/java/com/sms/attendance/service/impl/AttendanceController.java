@@ -1,4 +1,4 @@
-package com.sms.academic.controller;
+package com.sms.attendance.service.impl;
 
 import com.sms.common.response.ApiResponse;
 import com.sms.academic.dto.request.*;

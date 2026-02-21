@@ -11,14 +11,17 @@ import java.math.BigDecimal;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-class SubjectMarkDetail {
+public class SubjectMarkDetail {
     private String subjectName;
     private String subjectCode;
     private BigDecimal totalMarks;
     private BigDecimal marksObtained;
+    private BigDecimal passingMarks;
     private Double percentage;
     private String grade;
     private BigDecimal gradePoint;
     private String teacherName;
     private String remarks;
+    private Boolean isAbsent;
+    private Boolean passed;
 }

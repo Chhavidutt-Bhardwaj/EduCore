@@ -9,7 +9,7 @@ import lombok.NoArgsConstructor;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-class MonthlyAttendance {
+public class MonthlyAttendance {
     private String month;
     private Integer totalDays;
     private Integer presentDays;

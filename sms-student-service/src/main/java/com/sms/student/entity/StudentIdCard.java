@@ -11,7 +11,13 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "student_id_cards")
+@Table(name = "student_id_cards",
+       uniqueConstraints = @UniqueConstraint(columnNames = {"card_number"}),
+       indexes = {
+           @Index(name = "idx_idcard_student", columnList = "student_id"),
+           @Index(name = "idx_idcard_year", columnList = "academic_year_id"),
+           @Index(name = "idx_idcard_number", columnList = "card_number")
+       })
 @Data
 @Builder
 @NoArgsConstructor
@@ -22,15 +28,13 @@ public class StudentIdCard {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "student_id", nullable = false)
-    private Student student;
+    @Column(name = "student_id", nullable = false)
+    private Long studentId; // ✅ Reference only
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "academic_year_id", nullable = false)
-    private AcademicYear academicYear;
+    @Column(name = "academic_year_id", nullable = false)
+    private Long academicYearId; // ✅ Reference to Academic service
 
-    @Column(name = "card_number", unique = true, nullable = false)
+    @Column(name = "card_number", unique = true, nullable = false, length = 50)
     private String cardNumber;
 
     @Column(name = "issue_date", nullable = false)
@@ -39,6 +43,7 @@ public class StudentIdCard {
     @Column(name = "expiry_date")
     private LocalDate expiryDate;
 
+    @Column(length = 255)
     private String barcode;
 
     @Column(name = "qr_code", columnDefinition = "TEXT")

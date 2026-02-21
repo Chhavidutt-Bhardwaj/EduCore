@@ -1,4 +1,4 @@
-package com.sms.academic.model;
+package com.sms.attendance.service;
 
 import com.sms.academic.enums.AttendanceStatus;
 import com.sms.student.entity.Student;
