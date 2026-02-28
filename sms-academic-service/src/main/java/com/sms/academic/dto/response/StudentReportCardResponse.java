@@ -26,7 +26,7 @@ public class StudentReportCardResponse {
     private BigDecimal marksObtained;
     private Double percentage;
     private String overallGrade;
-    private BigDecimal overallGPA;
+    private Double overallGPA;
     private String result; // PASS/FAIL
     private Integer rank;
     private Integer totalStudents;

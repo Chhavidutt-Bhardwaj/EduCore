@@ -6,7 +6,7 @@ import lombok.Data;
 import java.math.BigDecimal;
 
 @Data
-class GradeScaleDetailRequest {
+public class GradeScaleDetailRequest {
     @NotBlank(message = "Grade letter is required")
     private String gradeLetter;
 

@@ -27,9 +27,9 @@ public class AssignmentResponse {
     private BigDecimal maxMarks;
     private String attachmentUrl;
     private Integer totalStudents;
-    private Integer submittedCount;
-    private Integer gradedCount;
-    private Integer pendingCount;
+    private Integer totalSubmissions;
+    private Integer gradedSubmissions;
+    private Integer pendingSubmissions;
     private Integer lateCount;
     private Boolean isActive;
     private LocalDateTime createdAt;

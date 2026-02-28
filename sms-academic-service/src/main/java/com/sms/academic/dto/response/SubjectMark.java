@@ -11,7 +11,7 @@ import java.math.BigDecimal;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-class SubjectMark {
+public class SubjectMark {
     private String subjectName;
     private BigDecimal totalMarks;
     private BigDecimal marksObtained;

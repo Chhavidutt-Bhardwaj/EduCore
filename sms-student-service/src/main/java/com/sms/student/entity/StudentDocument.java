@@ -1,6 +1,6 @@
 package com.sms.student.entity;
 
-import com.sms.user.entity.User;
+import com.sms.student.enums.DocumentType;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -12,7 +12,12 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "student_documents")
+@Table(name = "student_documents",
+       indexes = {
+           @Index(name = "idx_document_school", columnList = "school_id"),
+           @Index(name = "idx_document_student", columnList = "student_id"),
+           @Index(name = "idx_document_type", columnList = "document_type")
+       })
 @Data
 @Builder
 @NoArgsConstructor
@@ -23,12 +28,15 @@ public class StudentDocument {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "student_id", nullable = false)
-    private Student student;
+    @Column(name = "school_id", nullable = false)
+    private Long schoolId; // ✅ Reference only
     
-    @Column(name = "document_type", nullable = false)
-    private String documentType;
+    @Column(name = "student_id", nullable = false)
+    private Long studentId; // ✅ Reference only
+    
+    @Enumerated(EnumType.STRING)
+    @Column(name = "document_type", nullable = false, length = 50)
+    private DocumentType documentType;
     
     @Column(name = "document_name", nullable = false)
     private String documentName;
@@ -36,8 +44,14 @@ public class StudentDocument {
     @Column(name = "document_url", nullable = false, length = 500)
     private String documentUrl;
     
-    @Column(name = "document_number")
+    @Column(name = "document_number", length = 100)
     private String documentNumber;
+    
+    @Column(name = "file_size")
+    private Long fileSize;
+    
+    @Column(name = "file_type", length = 50)
+    private String fileType;
     
     @Column(name = "issue_date")
     private LocalDate issueDate;
@@ -45,12 +59,11 @@ public class StudentDocument {
     @Column(name = "expiry_date")
     private LocalDate expiryDate;
     
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "uploaded_by")
-    private User uploadedBy;
+    @Column(columnDefinition = "TEXT")
+    private String description;
     
-    @Column(name = "uploaded_at")
-    private LocalDateTime uploadedAt;
+    @Column(name = "uploaded_by")
+    private Long uploadedBy; // ✅ Reference only
     
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)

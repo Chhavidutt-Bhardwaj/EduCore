@@ -15,5 +15,7 @@ public interface SectionSubjectRepository extends JpaRepository<SectionSubject, 
     
     List<SectionSubject> findBySchoolIdAndAcademicYearId(Long schoolId, Long academicYearId);
     
+    List<SectionSubject> findBySchoolIdAndTeacherIdAndIsActiveTrue(Long schoolId, Long teacherId);
+    
     boolean existsBySectionIdAndSubjectIdAndAcademicYearId(Long sectionId, Long subjectId, Long academicYearId);
 }

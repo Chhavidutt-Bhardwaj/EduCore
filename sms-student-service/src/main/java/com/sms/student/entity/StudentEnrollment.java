@@ -1,10 +1,5 @@
 package com.sms.student.entity;
 
-import com.sms.academic.entity.AcademicYear;
-import com.sms.academic.entity.Section;
-import com.sms.student.enums.EnrollmentStatus;
-import com.sms.student.enums.PromotionStatus;
-import com.sms.user.entity.School;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -18,7 +13,14 @@ import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "student_enrollments",
-       uniqueConstraints = @UniqueConstraint(columnNames = {"student_id", "academic_year_id"}))
+       uniqueConstraints = @UniqueConstraint(columnNames = {"student_id", "academic_year_id"}),
+       indexes = {
+           @Index(name = "idx_enrollment_school", columnList = "school_id"),
+           @Index(name = "idx_enrollment_student", columnList = "student_id"),
+           @Index(name = "idx_enrollment_section", columnList = "section_id"),
+           @Index(name = "idx_enrollment_year", columnList = "academic_year_id"),
+           @Index(name = "idx_enrollment_current", columnList = "is_current")
+       })
 @Data
 @Builder
 @NoArgsConstructor
@@ -29,41 +31,32 @@ public class StudentEnrollment {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "school_id", nullable = false)
-    private School school;
+    @Column(name = "school_id", nullable = false)
+    private Long schoolId;
     
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "student_id", nullable = false)
-    private Student student;
+    @Column(name = "student_id", nullable = false)
+    private Long studentId;
     
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "section_id", nullable = false)
-    private Section section;
+    @Column(name = "academic_year_id", nullable = false)
+    private Long academicYearId;
+
+    @Column(name = "grade_id", nullable = false)
+    private Long gradeId;
     
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "academic_year_id", nullable = false)
-    private AcademicYear academicYear;
+    @Column(name = "section_id", nullable = false)
+    private Long sectionId;
     
-    @Column(name = "roll_number")
+    @Column(name = "roll_number", length = 50)
     private String rollNumber;
     
     @Column(name = "enrollment_date", nullable = false)
     private LocalDate enrollmentDate;
     
-    @Enumerated(EnumType.STRING)
-    @Column(name = "enrollment_status")
-    private EnrollmentStatus enrollmentStatus = EnrollmentStatus.ACTIVE;
-    
-    @Enumerated(EnumType.STRING)
-    @Column(name = "promotion_status")
-    private PromotionStatus promotionStatus;
+    @Column(name = "is_current")
+    private Boolean isCurrent = true;
     
     @Column(columnDefinition = "TEXT")
     private String remarks;
-    
-    @Column(name = "is_active")
-    private Boolean isActive = true;
     
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
@@ -73,4 +66,3 @@ public class StudentEnrollment {
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 }
-
