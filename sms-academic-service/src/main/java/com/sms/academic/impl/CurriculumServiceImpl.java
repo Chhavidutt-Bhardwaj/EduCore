@@ -1,4 +1,3 @@
-// File: sms-academic-service/src/main/java/com/sms/academic/impl/CurriculumServiceImpl.java
 package com.sms.academic.impl;
 
 import com.sms.academic.config.TenantContext;
@@ -6,7 +5,7 @@ import com.sms.academic.dto.request.CreateCurriculumRequest;
 import com.sms.academic.dto.request.UpdateCurriculumRequest;
 import com.sms.academic.dto.response.CurriculumProgressResponse;
 import com.sms.academic.dto.response.CurriculumResponse;
-import com.sms.academic.entity.*;
+import com.sms.academic.model.*;
 import com.sms.academic.repository.*;
 import com.sms.academic.service.CurriculumService;
 import com.sms.common.exception.ResourceNotFoundException;
@@ -105,7 +104,7 @@ public class CurriculumServiceImpl implements CurriculumService {
         
         return ApiResponse.success("Curriculum retrieved successfully", responses);
     }
-    
+
     @Override
     @Transactional(readOnly = true)
     public ApiResponse<List<CurriculumResponse>> getSectionCurriculum(Long sectionId, Long subjectId, Long academicYearId) {
@@ -170,12 +169,13 @@ public class CurriculumServiceImpl implements CurriculumService {
         }
         
         curriculum = curriculumRepository.save(curriculum);
-        
+
+        Curriculum finalCurriculum = curriculum;
         GradeSubject gradeSubject = gradeSubjectRepository.findById(curriculum.getGradeSubjectId())
-            .orElseThrow(() -> new ResourceNotFoundException("Grade subject", curriculum.getGradeSubjectId().toString()));
+            .orElseThrow(() -> new ResourceNotFoundException("Grade subject", finalCurriculum.getGradeSubjectId().toString()));
         
         AcademicYear academicYear = academicYearRepository.findById(curriculum.getAcademicYearId())
-            .orElseThrow(() -> new ResourceNotFoundException("Academic year", curriculum.getAcademicYearId().toString()));
+            .orElseThrow(() -> new ResourceNotFoundException("Academic year", finalCurriculum.getAcademicYearId().toString()));
         
         Term term = curriculum.getTermId() != null ? 
             termRepository.findById(curriculum.getTermId()).orElse(null) : null;

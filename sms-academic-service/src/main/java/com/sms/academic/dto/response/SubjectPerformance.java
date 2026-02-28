@@ -9,7 +9,7 @@ import lombok.NoArgsConstructor;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-class SubjectPerformance {
+public class SubjectPerformance {
     private String subjectName;
     private Integer totalExams;
     private Double averagePercentage;

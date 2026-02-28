@@ -1,10 +1,9 @@
+// File: sms-academic-service/src/main/java/com/sms/academic/repository/AssignmentSubmissionRepository.java
 package com.sms.academic.repository;
 
 import com.sms.academic.model.AssignmentSubmission;
 import com.sms.academic.enums.SubmissionStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -17,12 +16,13 @@ public interface AssignmentSubmissionRepository extends JpaRepository<Assignment
     
     List<AssignmentSubmission> findByStudentIdOrderBySubmissionDateDesc(Long studentId);
     
-    List<AssignmentSubmission> findByStudentIdAndStatus(Long studentId, SubmissionStatus status);
+    List<AssignmentSubmission> findByStudentId(Long studentId);
     
     Optional<AssignmentSubmission> findByAssignmentIdAndStudentId(Long assignmentId, Long studentId);
     
-    @Query("SELECT COUNT(asub) FROM AssignmentSubmission asub WHERE asub.assignmentId = :assignmentId " +
-           "AND asub.status = :status")
-    long countByAssignmentIdAndStatus(@Param("assignmentId") Long assignmentId, 
-                                       @Param("status") SubmissionStatus status);
+    boolean existsByAssignmentIdAndStudentId(Long assignmentId, Long studentId);
+    
+    long countByAssignmentId(Long assignmentId);
+    
+    long countByAssignmentIdAndStatus(Long assignmentId, SubmissionStatus status);
 }

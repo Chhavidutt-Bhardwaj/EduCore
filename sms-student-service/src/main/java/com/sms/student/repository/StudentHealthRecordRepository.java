@@ -4,9 +4,12 @@ import com.sms.student.entity.StudentHealthRecord;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
-import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface StudentHealthRecordRepository extends JpaRepository<StudentHealthRecord, Long> {
-    List<StudentHealthRecord> findByStudentIdOrderByCheckupDateDesc(Long studentId);
+    
+    Optional<StudentHealthRecord> findByStudentId(Long studentId);
+    
+    boolean existsByStudentId(Long studentId);
 }

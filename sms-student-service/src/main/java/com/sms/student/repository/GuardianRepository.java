@@ -9,7 +9,12 @@ import java.util.Optional;
 
 @Repository
 public interface GuardianRepository extends JpaRepository<Guardian, Long> {
-    Optional<Guardian> findByUserEmail(String email);
-
-    List<Guardian> findBySchoolId(Long schoolId);
+    
+    List<Guardian> findByStudentIdOrderByIsPrimaryDesc(Long studentId);
+    
+    Optional<Guardian> findByStudentIdAndIsPrimaryTrue(Long studentId);
+    
+    List<Guardian> findBySchoolIdAndUserId(Long schoolId, Long userId);
+    
+    long countByStudentId(Long studentId);
 }

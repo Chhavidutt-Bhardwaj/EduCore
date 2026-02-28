@@ -9,7 +9,7 @@ import lombok.NoArgsConstructor;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-class GradeDistribution {
+public class GradeDistribution {
     private String grade;
     private Integer count;
     private Double percentage;

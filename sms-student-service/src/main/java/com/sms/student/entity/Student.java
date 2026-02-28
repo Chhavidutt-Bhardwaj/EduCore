@@ -1,9 +1,8 @@
 package com.sms.student.entity;
 
-import com.sms.student.enums.Category;
+import com.sms.student.enums.BloodGroup;
+import com.sms.student.enums.Gender;
 import com.sms.student.enums.StudentStatus;
-import com.sms.user.entity.School;
-import com.sms.user.entity.User;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -14,112 +13,146 @@ import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.List;
 
 @Entity
-@Table(name = "students")
+@Table(name = "students",
+        uniqueConstraints = {
+                @UniqueConstraint(columnNames = {"school_id", "admission_number"}),
+                @UniqueConstraint(columnNames = {"school_id", "user_id"})
+        },
+        indexes = {
+                @Index(name = "idx_student_school", columnList = "school_id"),
+                @Index(name = "idx_student_admission", columnList = "admission_number"),
+                @Index(name = "idx_student_user", columnList = "user_id"),
+                @Index(name = "idx_student_status", columnList = "status")
+        })
 @Data
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
 public class Student {
-    
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-    
-    @OneToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "user_id", unique = true, nullable = false)
-    private User user;
-    
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "school_id", nullable = false)
-    private School school;
-    
-    @Column(name = "admission_number", unique = true, nullable = false)
+
+    @Column(name = "school_id", nullable = false)
+    private Long schoolId; // ✅ Reference only
+
+    @Column(name = "user_id", nullable = false)
+    private Long userId; // ✅ Reference only
+
+    @Column(name = "admission_number", nullable = false, length = 50)
     private String admissionNumber;
-    
-    @Column(name = "roll_number")
+
+    @Column(name = "roll_number", length = 50)
     private String rollNumber;
-    
-    @Column(name = "admission_date", nullable = false)
-    private LocalDate admissionDate;
-    
+
+    @Column(name = "first_name", nullable = false)
+    private String firstName;
+
+    @Column(name = "last_name", nullable = false)
+    private String lastName;
+
     @Column(name = "date_of_birth", nullable = false)
     private LocalDate dateOfBirth;
-    
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private Gender gender;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "blood_group", length = 10)
+    private BloodGroup bloodGroup;
+
+    @Column(name = "phone_number", length = 20)
+    private String phoneNumber;
+
+    @Column(length = 100)
+    private String email;
+
+    @Column(columnDefinition = "TEXT")
+    private String address;
+
+    @Column(length = 100)
+    private String city;
+
+    @Column(length = 100)
+    private String state;
+
+    @Column(name = "postal_code", length = 20)
+    private String postalCode;
+
+    @Column(length = 100)
+    private String nationality;
+
+    @Column(length = 100)
+    private String religion;
+
+    @Column(length = 100)
+    private String caste;
+
+    @Column(length = 100)
+    private String category;
+
+    @Column(name = "aadhar_number", length = 20)
+    private String aadharNumber;
+
     @Column(name = "place_of_birth")
     private String placeOfBirth;
-    
-    private String nationality;
-    private String religion;
-    private String caste;
-    
-    @Enumerated(EnumType.STRING)
-    private Category category;
-    
-    @Column(name = "blood_group")
-    private String bloodGroup;
-    
-    @Column(name = "aadhar_number")
-    private String aadharNumber;
-    
+
     @Column(name = "previous_school")
     private String previousSchool;
-    
+
     @Column(name = "previous_class")
     private String previousClass;
-    
+
     @Column(name = "transfer_certificate_number")
     private String transferCertificateNumber;
-    
+
+    @Column(name = "admission_date", nullable = false)
+    private LocalDate admissionDate;
+
+    @Column(name = "profile_picture_url", length = 500)
+    private String profilePictureUrl;
+
     @Column(name = "medical_conditions", columnDefinition = "TEXT")
     private String medicalConditions;
-    
+
     @Column(columnDefinition = "TEXT")
     private String allergies;
-    
+
     @Column(name = "emergency_contact_name")
     private String emergencyContactName;
-    
-    @Column(name = "emergency_contact_phone")
+
+    @Column(name = "emergency_contact_phone", length = 20)
     private String emergencyContactPhone;
-    
+
     @Column(name = "emergency_contact_relation")
     private String emergencyContactRelation;
-    
-    @Column(name = "student_photo_url", length = 500)
-    private String studentPhotoUrl;
-    
+
     @Enumerated(EnumType.STRING)
-    @Column(name = "current_status")
-    private StudentStatus currentStatus = StudentStatus.ACTIVE;
-    
+    @Column(nullable = false, length = 20)
+    private StudentStatus status = StudentStatus.ACTIVE;
+
     @Column(name = "is_transport_required")
     private Boolean isTransportRequired = false;
-    
+
     @Column(name = "is_hostel_required")
     private Boolean isHostelRequired = false;
-    
-    @OneToMany(mappedBy = "student", cascade = CascadeType.ALL, orphanRemoval = true)
-    private List<StudentGuardian> guardians = new ArrayList<>();
-    
-    @OneToMany(mappedBy = "student", cascade = CascadeType.ALL, orphanRemoval = true)
-    private List<StudentAddress> addresses = new ArrayList<>();
-    
-    @OneToMany(mappedBy = "student", cascade = CascadeType.ALL, orphanRemoval = true)
-    private List<StudentEnrollment> enrollments = new ArrayList<>();
-    
-    @OneToMany(mappedBy = "student", cascade = CascadeType.ALL, orphanRemoval = true)
-    private List<StudentDocument> documents = new ArrayList<>();
-    
+
+    @Column(columnDefinition = "TEXT")
+    private String remarks;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
-    
+
     @UpdateTimestamp
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
-}
 
+    public String getFullName() {
+        return firstName + " " + lastName;
+    }
+}

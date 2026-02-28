@@ -11,11 +11,13 @@ import java.math.BigDecimal;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-class StudentPerformanceDetail {
+public class StudentPerformanceDetail {
     private Long studentId;
     private String studentName;
     private String admissionNumber;
-    private BigDecimal marksObtained;
+    private Double marksObtained;
+    private Double totalMarks;
     private Double percentage;
     private String grade;
+    private Boolean passed;
 }

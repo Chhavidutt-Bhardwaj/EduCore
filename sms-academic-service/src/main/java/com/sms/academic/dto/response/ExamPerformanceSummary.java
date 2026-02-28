@@ -11,7 +11,7 @@ import java.math.BigDecimal;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-class ExamPerformanceSummary {
+public class ExamPerformanceSummary {
     private Long examId;
     private String examName;
     private BigDecimal totalMarks;

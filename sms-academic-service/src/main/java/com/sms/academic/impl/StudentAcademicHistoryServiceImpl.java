@@ -1,13 +1,19 @@
 package com.sms.academic.impl;
 
+import com.sms.academic.enums.SubmissionStatus;
 import com.sms.common.exception.ResourceNotFoundException;
 import com.sms.common.response.ApiResponse;
+import com.sms.academic.client.AttendanceServiceClient;
+import com.sms.academic.client.StudentServiceClient;
+import com.sms.academic.client.dto.AttendanceSummaryDto;
+import com.sms.academic.client.dto.StudentDto;
+import com.sms.academic.client.dto.StudentEnrollmentDto;
+import com.sms.academic.client.dto.StudentEnrollmentHistoryDto;
+import com.sms.academic.config.TenantContext;
 import com.sms.academic.dto.response.*;
-import com.sms.academic.entity.*;
+import com.sms.academic.model.*;
 import com.sms.academic.repository.*;
 import com.sms.academic.service.StudentAcademicHistoryService;
-import com.sms.student.entity.Student;
-import com.sms.student.repository.StudentRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -24,848 +30,759 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class StudentAcademicHistoryServiceImpl implements StudentAcademicHistoryService {
-    
-    private final StudentRepository studentRepository;
-    private final StudentEnrollmentRepository enrollmentRepository;
+
+    // ── Academic-service repositories (own data only) ──
     private final StudentExamMarkRepository examMarkRepository;
-    private final AssignmentSubmissionRepository submissionRepository;
-    private final StudentAttendanceRepository attendanceRepository;
     private final ExamRepository examRepository;
+    private final ExamScheduleRepository examScheduleRepository;
+    private final ExamTypeRepository examTypeRepository;
+    private final SectionSubjectRepository sectionSubjectRepository;
+    private final SubjectRepository subjectRepository;
+    private final SectionRepository sectionRepository;
+    private final GradeRepository gradeRepository;
     private final AcademicYearRepository academicYearRepository;
-    
+    private final TermRepository termRepository;
+    private final AssignmentRepository assignmentRepository;
+    private final AssignmentSubmissionRepository submissionRepository;
+
+    // ── Feign clients (cross-service data) ──
+    private final StudentServiceClient studentServiceClient;
+    private final AttendanceServiceClient attendanceServiceClient;
+
+    // ─────────────────────────────────────────────────────────
+    // Public API methods
+    // ─────────────────────────────────────────────────────────
+
     @Override
     public ApiResponse<StudentAcademicProfileResponse> getStudentAcademicProfile(Long studentId) {
         log.info("==> Generating academic profile for student: {}", studentId);
-        
-        Student student = studentRepository.findById(studentId)
-            .orElseThrow(() -> new ResourceNotFoundException("Student", studentId.toString()));
-        
-        // Get current enrollment
-        StudentEnrollment currentEnrollment = enrollmentRepository
-            .findByStudentIdAndIsActiveTrue(studentId)
-            .orElse(null);
-        
-        // Get all academic years
-        List<AcademicYearSummaryResponse> academicHistory = getAcademicYearSummaries(studentId);
-        
-        // Calculate overall statistics
-        Map<String, Object> overallStats = calculateOverallStatistics(studentId);
-        
+
+        StudentDto student = fetchStudentOrThrow(studentId);
+
+        // Current enrollment via student-service
+        StudentEnrollmentDto currentEnrollment = fetchCurrentEnrollment(studentId);
+        String currentGrade = null, currentSection = null, currentYear = null;
+
+        if (currentEnrollment != null) {
+            Section sec = sectionRepository.findById(currentEnrollment.getSectionId()).orElse(null);
+            if (sec != null) {
+                currentSection = sec.getSectionName();
+                Grade grade = gradeRepository.findById(sec.getGradeId()).orElse(null);
+                currentGrade = grade != null ? grade.getGradeName() : null;
+            }
+            AcademicYear year = academicYearRepository.findById(currentEnrollment.getAcademicYearId()).orElse(null);
+            currentYear = year != null ? year.getYearName() : null;
+        }
+
+        List<AcademicYearSummaryResponse> academicHistory = buildAcademicYearSummaries(studentId);
+        Map<String, Object> overallStats = calculateOverallStats(studentId);
+
         StudentAcademicProfileResponse profile = StudentAcademicProfileResponse.builder()
-            .studentId(studentId)
-            .studentName(student.getUser().getFirstName() + " " + student.getUser().getLastName())
-            .admissionNumber(student.getAdmissionNumber())
-            .currentGrade(currentEnrollment != null ? 
-                currentEnrollment.getSection().getGrade().getGradeName() : null)
-            .currentSection(currentEnrollment != null ? 
-                currentEnrollment.getSection().getSectionName() : null)
-            .currentAcademicYear(currentEnrollment != null ? 
-                currentEnrollment.getAcademicYear().getYearName() : null)
-            .overallGPA(new BigDecimal(overallStats.get("overallGPA").toString()))
-            .overallAttendancePercentage(new BigDecimal(overallStats.get("attendancePercentage").toString()))
-            .totalExamsAppeared((Integer) overallStats.get("totalExams"))
-            .totalAssignmentsSubmitted((Integer) overallStats.get("totalAssignments"))
-            .academicYearSummaries(academicHistory)
-            .strengths((List<String>) overallStats.get("strengths"))
-            .areasOfImprovement((List<String>) overallStats.get("weaknesses"))
-            .build();
-        
-        log.info("<== Academic profile generated successfully for student: {}", studentId);
-        
+                .studentId(studentId)
+                .studentName(student.getFullName())
+                .admissionNumber(student.getAdmissionNumber())
+                .currentGrade(currentGrade)
+                .currentSection(currentSection)
+                .currentAcademicYear(currentYear)
+                .overallGPA(new BigDecimal(overallStats.get("overallGPA").toString()))
+                .overallAttendancePercentage(new BigDecimal(overallStats.get("attendancePercentage").toString()))
+                .totalExamsAppeared((Integer) overallStats.get("totalExams"))
+                .totalAssignmentsSubmitted((Integer) overallStats.get("totalAssignments"))
+                .academicYearSummaries(academicHistory)
+                .strengths((List<String>) overallStats.get("strengths"))
+                .areasOfImprovement((List<String>) overallStats.get("weaknesses"))
+                .build();
+
+        log.info("<== Academic profile generated for student: {}", studentId);
         return ApiResponse.success("Student academic profile retrieved successfully", profile);
     }
-    
+
     @Override
     public ApiResponse<List<AcademicYearSummaryResponse>> getStudentAcademicHistory(Long studentId) {
         log.info("==> Fetching academic history for student: {}", studentId);
-        
-        Student student = studentRepository.findById(studentId)
-            .orElseThrow(() -> new ResourceNotFoundException("Student", studentId.toString()));
-        
-        List<AcademicYearSummaryResponse> history = getAcademicYearSummaries(studentId);
-        
+        fetchStudentOrThrow(studentId); // validate existence
+        List<AcademicYearSummaryResponse> history = buildAcademicYearSummaries(studentId);
         log.info("<== Academic history retrieved: {} years", history.size());
-        
         return ApiResponse.success("Academic history retrieved successfully", history);
     }
-    
+
     @Override
     public ApiResponse<TermWisePerformanceResponse> getTermWisePerformance(Long studentId, Long academicYearId) {
         log.info("==> Fetching term-wise performance for student: {}, year: {}", studentId, academicYearId);
-        
-        Student student = studentRepository.findById(studentId)
-            .orElseThrow(() -> new ResourceNotFoundException("Student", studentId.toString()));
-        
+
+        StudentDto student = fetchStudentOrThrow(studentId);
         AcademicYear academicYear = academicYearRepository.findById(academicYearId)
-            .orElseThrow(() -> new ResourceNotFoundException("Academic Year", academicYearId.toString()));
-        
-        // Get exams by term
-        List<Exam> exams = examRepository.findByAcademicYearId(academicYearId);
-        
-        Map<String, TermPerformance> termPerformanceMap = new HashMap<>();
-        
+                .orElseThrow(() -> new ResourceNotFoundException("Academic Year", academicYearId.toString()));
+
+        List<Exam> exams = examRepository.findBySchoolIdAndAcademicYearIdOrderByStartDateDesc(
+                TenantContext.getTenantId(), academicYearId);
+
+        Map<String, TermPerformance> termMap = new LinkedHashMap<>();
+
         for (Exam exam : exams) {
-            String termName = exam.getTerm() != null ? exam.getTerm().getTermName() : "General";
-            
-            TermPerformance termPerf = termPerformanceMap.computeIfAbsent(termName, k -> TermPerformance.builder()
-                .termName(termName)
-                .exams(new ArrayList<>())
-                .build());
-            
-            // Get student marks for this exam
-            List<StudentExamMark> marks = examMarkRepository.findByStudentIdAndExamScheduleExamId(studentId, exam.getId());
-            
-            if (!marks.isEmpty()) {
-                BigDecimal totalMarks = marks.stream()
-                    .map(StudentExamMark::getTotalMarks)
+            String termName = resolveTermName(exam.getTermId());
+
+            TermPerformance termPerf = termMap.computeIfAbsent(termName, k ->
+                    TermPerformance.builder().termName(k).exams(new ArrayList<>()).build());
+
+            List<StudentExamMark> marks = examMarkRepository.findByStudentIdAndExamId(studentId, exam.getId());
+            if (marks.isEmpty()) continue;
+
+            BigDecimal totalMarks = marks.stream().map(StudentExamMark::getTotalMarks)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
-                
-                BigDecimal obtainedMarks = marks.stream()
-                    .filter(m -> m.getMarksObtained() != null)
-                    .map(StudentExamMark::getMarksObtained)
-                    .reduce(BigDecimal.ZERO, BigDecimal::add);
-                
-                double percentage = totalMarks.compareTo(BigDecimal.ZERO) > 0 ?
-                    obtainedMarks.divide(totalMarks, 4, RoundingMode.HALF_UP)
-                        .multiply(BigDecimal.valueOf(100)).doubleValue() : 0.0;
-                
-                ExamPerformanceSummary examSummary = ExamPerformanceSummary.builder()
+            BigDecimal obtained = marks.stream().map(StudentExamMark::getMarksObtained)
+                    .filter(Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add);
+
+            double pct = calcPercentage(obtained, totalMarks);
+
+            termPerf.getExams().add(ExamPerformanceSummary.builder()
                     .examId(exam.getId())
                     .examName(exam.getExamName())
                     .totalMarks(totalMarks)
-                    .marksObtained(obtainedMarks)
-                    .percentage(percentage)
-                    .grade(calculateGrade(percentage))
+                    .marksObtained(obtained)
+                    .percentage(pct)
+                    .grade(calculateGrade(pct))
                     .rank(calculateRank(studentId, exam.getId()))
-                    .build();
-                
-                termPerf.getExams().add(examSummary);
-            }
+                    .build());
         }
-        
-        // Calculate term averages
-        List<TermPerformance> termPerformances = termPerformanceMap.values().stream()
-            .peek(tp -> {
-                if (!tp.getExams().isEmpty()) {
-                    double avgPercentage = tp.getExams().stream()
-                        .mapToDouble(ExamPerformanceSummary::getPercentage)
-                        .average()
-                        .orElse(0.0);
-                    tp.setAveragePercentage(avgPercentage);
-                    tp.setOverallGrade(calculateGrade(avgPercentage));
-                }
-            })
-            .collect(Collectors.toList());
-        
-        TermWisePerformanceResponse response = TermWisePerformanceResponse.builder()
-            .studentId(studentId)
-            .studentName(student.getUser().getFirstName() + " " + student.getUser().getLastName())
-            .academicYear(academicYear.getYearName())
-            .termPerformances(termPerformances)
-            .build();
-        
-        log.info("<== Term-wise performance retrieved: {} terms", termPerformances.size());
-        
-        return ApiResponse.success("Term-wise performance retrieved successfully", response);
+
+        List<TermPerformance> termPerformances = new ArrayList<>(termMap.values());
+        termPerformances.forEach(tp -> {
+            if (!tp.getExams().isEmpty()) {
+                double avg = tp.getExams().stream()
+                        .mapToDouble(ExamPerformanceSummary::getPercentage).average().orElse(0.0);
+                tp.setAveragePercentage(avg);
+                tp.setOverallGrade(calculateGrade(avg));
+            }
+        });
+
+        log.info("<== Term-wise performance: {} terms", termPerformances.size());
+        return ApiResponse.success("Term-wise performance retrieved successfully",
+                TermWisePerformanceResponse.builder()
+                        .studentId(studentId)
+                        .studentName(student.getFullName())
+                        .academicYear(academicYear.getYearName())
+                        .termPerformances(termPerformances)
+                        .build());
     }
-    
+
     @Override
     public ApiResponse<SubjectWisePerformanceResponse> getSubjectWisePerformance(Long studentId, Long academicYearId) {
         log.info("==> Fetching subject-wise performance for student: {}, year: {}", studentId, academicYearId);
-        
-        Student student = studentRepository.findById(studentId)
-            .orElseThrow(() -> new ResourceNotFoundException("Student", studentId.toString()));
-        
+
+        StudentDto student = fetchStudentOrThrow(studentId);
         AcademicYear academicYear = academicYearRepository.findById(academicYearId)
-            .orElseThrow(() -> new ResourceNotFoundException("Academic Year", academicYearId.toString()));
-        
-        // Get all marks for this student in this academic year
-        List<StudentExamMark> allMarks = examMarkRepository.findByStudentIdAndAcademicYearId(studentId, academicYearId);
-        
-        // Group by subject
-        Map<String, List<StudentExamMark>> subjectMarksMap = allMarks.stream()
-            .collect(Collectors.groupingBy(mark -> 
-                mark.getExamSchedule().getSectionSubject().getSubject().getSubjectName()));
-        
+                .orElseThrow(() -> new ResourceNotFoundException("Academic Year", academicYearId.toString()));
+
+        // Get all marks for this student in this academic year via exam ids
+        List<Exam> yearExams = examRepository.findBySchoolIdAndAcademicYearIdOrderByStartDateDesc(
+                TenantContext.getTenantId(), academicYearId);
+
+        // subject name → list of marks
+        Map<String, List<StudentExamMark>> subjectMarksMap = new LinkedHashMap<>();
+
+        for (Exam exam : yearExams) {
+            List<StudentExamMark> marks = examMarkRepository.findByStudentIdAndExamId(studentId, exam.getId());
+            for (StudentExamMark mark : marks) {
+                String subjectName = resolveSubjectName(mark.getExamScheduleId());
+                subjectMarksMap.computeIfAbsent(subjectName, k -> new ArrayList<>()).add(mark);
+            }
+        }
+
         List<SubjectPerformance> subjectPerformances = subjectMarksMap.entrySet().stream()
-            .map(entry -> {
-                String subjectName = entry.getKey();
-                List<StudentExamMark> marks = entry.getValue();
-                
-                BigDecimal totalMarks = marks.stream()
-                    .map(StudentExamMark::getTotalMarks)
-                    .reduce(BigDecimal.ZERO, BigDecimal::add);
-                
-                BigDecimal obtainedMarks = marks.stream()
-                    .filter(m -> m.getMarksObtained() != null)
-                    .map(StudentExamMark::getMarksObtained)
-                    .reduce(BigDecimal.ZERO, BigDecimal::add);
-                
-                double percentage = totalMarks.compareTo(BigDecimal.ZERO) > 0 ?
-                    obtainedMarks.divide(totalMarks, 4, RoundingMode.HALF_UP)
-                        .multiply(BigDecimal.valueOf(100)).doubleValue() : 0.0;
-                
-                // Calculate trend (comparing with previous exams)
-                String trend = calculateSubjectTrend(marks);
-                
-                return SubjectPerformance.builder()
-                    .subjectName(subjectName)
-                    .totalExams(marks.size())
-                    .averagePercentage(percentage)
-                    .highestMarks(marks.stream()
-                        .filter(m -> m.getMarksObtained() != null)
-                        .map(m -> m.getMarksObtained()
-                            .divide(m.getTotalMarks(), 4, RoundingMode.HALF_UP)
-                            .multiply(BigDecimal.valueOf(100)).doubleValue())
-                        .max(Double::compare)
-                        .orElse(0.0))
-                    .lowestMarks(marks.stream()
-                        .filter(m -> m.getMarksObtained() != null)
-                        .map(m -> m.getMarksObtained()
-                            .divide(m.getTotalMarks(), 4, RoundingMode.HALF_UP)
-                            .multiply(BigDecimal.valueOf(100)).doubleValue())
-                        .min(Double::compare)
-                        .orElse(0.0))
-                    .grade(calculateGrade(percentage))
-                    .trend(trend)
-                    .build();
-            })
-            .sorted(Comparator.comparing(SubjectPerformance::getAveragePercentage).reversed())
-            .collect(Collectors.toList());
-        
-        // Identify best and worst subjects
-        String bestSubject = subjectPerformances.stream()
-            .findFirst()
-            .map(SubjectPerformance::getSubjectName)
-            .orElse(null);
-        
-        String worstSubject = subjectPerformances.stream()
-            .reduce((first, second) -> second)
-            .map(SubjectPerformance::getSubjectName)
-            .orElse(null);
-        
-        SubjectWisePerformanceResponse response = SubjectWisePerformanceResponse.builder()
-            .studentId(studentId)
-            .studentName(student.getUser().getFirstName() + " " + student.getUser().getLastName())
-            .academicYear(academicYear.getYearName())
-            .subjectPerformances(subjectPerformances)
-            .bestSubject(bestSubject)
-            .worstSubject(worstSubject)
-            .build();
-        
-        log.info("<== Subject-wise performance retrieved: {} subjects", subjectPerformances.size());
-        
-        return ApiResponse.success("Subject-wise performance retrieved successfully", response);
+                .map(entry -> {
+                    String subjectName = entry.getKey();
+                    List<StudentExamMark> marks = entry.getValue();
+
+                    BigDecimal total = marks.stream().map(StudentExamMark::getTotalMarks)
+                            .reduce(BigDecimal.ZERO, BigDecimal::add);
+                    BigDecimal obtained = marks.stream().map(StudentExamMark::getMarksObtained)
+                            .filter(Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add);
+                    double pct = calcPercentage(obtained, total);
+
+                    double highest = marks.stream().filter(m -> m.getMarksObtained() != null)
+                            .mapToDouble(m -> calcPercentage(m.getMarksObtained(), m.getTotalMarks()))
+                            .max().orElse(0.0);
+                    double lowest = marks.stream().filter(m -> m.getMarksObtained() != null)
+                            .mapToDouble(m -> calcPercentage(m.getMarksObtained(), m.getTotalMarks()))
+                            .min().orElse(0.0);
+
+                    return SubjectPerformance.builder()
+                            .subjectName(subjectName)
+                            .totalExams(marks.size())
+                            .averagePercentage(pct)
+                            .highestMarks(highest)
+                            .lowestMarks(lowest)
+                            .grade(calculateGrade(pct))
+                            .trend(calculateSubjectTrend(marks))
+                            .build();
+                })
+                .sorted(Comparator.comparing(SubjectPerformance::getAveragePercentage).reversed())
+                .collect(Collectors.toList());
+
+        String bestSubject = subjectPerformances.isEmpty() ? null
+                : subjectPerformances.getFirst().getSubjectName();
+        String worstSubject = subjectPerformances.isEmpty() ? null
+                : subjectPerformances.getLast().getSubjectName();
+
+        log.info("<== Subject-wise performance: {} subjects", subjectPerformances.size());
+        return ApiResponse.success("Subject-wise performance retrieved successfully",
+                SubjectWisePerformanceResponse.builder()
+                        .studentId(studentId)
+                        .studentName(student.getFullName())
+                        .academicYear(academicYear.getYearName())
+                        .subjectPerformances(subjectPerformances)
+                        .bestSubject(bestSubject)
+                        .worstSubject(worstSubject)
+                        .build());
     }
-    
+
     @Override
     public ApiResponse<AttendanceSummaryResponse> getAttendanceSummary(Long studentId, Long academicYearId) {
         log.info("==> Fetching attendance summary for student: {}, year: {}", studentId, academicYearId);
-        
-        Student student = studentRepository.findById(studentId)
-            .orElseThrow(() -> new ResourceNotFoundException("Student", studentId.toString()));
-        
+
+        StudentDto student = fetchStudentOrThrow(studentId);
         AcademicYear academicYear = academicYearRepository.findById(academicYearId)
-            .orElseThrow(() -> new ResourceNotFoundException("Academic Year", academicYearId.toString()));
-        
-        // Get attendance records
-        List<StudentAttendance> attendanceRecords = attendanceRepository.findByStudentIdAndDateBetween(
-            studentId, academicYear.getStartDate(), academicYear.getEndDate());
-        
-        long totalDays = attendanceRecords.size();
-        long presentDays = attendanceRecords.stream()
-            .filter(a -> a.getAttendanceStatus() == AttendanceStatus.PRESENT)
-            .count();
-        long absentDays = attendanceRecords.stream()
-            .filter(a -> a.getAttendanceStatus() == AttendanceStatus.ABSENT)
-            .count();
-        long leaveDays = attendanceRecords.stream()
-            .filter(a -> a.getAttendanceStatus() == AttendanceStatus.ON_LEAVE)
-            .count();
-        long lateDays = attendanceRecords.stream()
-            .filter(a -> a.getAttendanceStatus() == AttendanceStatus.LATE)
-            .count();
-        
-        double attendancePercentage = totalDays > 0 ? 
-            (double) presentDays / totalDays * 100 : 0.0;
-        
-        // Monthly breakdown
-        Map<String, MonthlyAttendance> monthlyMap = attendanceRecords.stream()
-            .collect(Collectors.groupingBy(a -> 
-                a.getAttendanceDate().getYear() + "-" + 
-                String.format("%02d", a.getAttendanceDate().getMonthValue())))
-            .entrySet().stream()
-            .collect(Collectors.toMap(
-                Map.Entry::getKey,
-                e -> {
-                    List<StudentAttendance> monthRecords = e.getValue();
-                    long monthTotal = monthRecords.size();
-                    long monthPresent = monthRecords.stream()
-                        .filter(a -> a.getAttendanceStatus() == AttendanceStatus.PRESENT)
-                        .count();
-                    
-                    return MonthlyAttendance.builder()
-                        .month(e.getKey())
-                        .totalDays((int) monthTotal)
-                        .presentDays((int) monthPresent)
-                        .percentage(monthTotal > 0 ? (double) monthPresent / monthTotal * 100 : 0.0)
-                        .build();
-                }
-            ));
-        
-        AttendanceSummaryResponse response = AttendanceSummaryResponse.builder()
-            .studentId(studentId)
-            .studentName(student.getUser().getFirstName() + " " + student.getUser().getLastName())
-            .academicYear(academicYear.getYearName())
-            .totalDays((int) totalDays)
-            .presentDays((int) presentDays)
-            .absentDays((int) absentDays)
-            .leaveDays((int) leaveDays)
-            .lateDays((int) lateDays)
-            .attendancePercentage(attendancePercentage)
-            .monthlyAttendance(new ArrayList<>(monthlyMap.values()))
-            .build();
-        
-        log.info("<== Attendance summary retrieved: {}% attendance", attendancePercentage);
-        
-        return ApiResponse.success("Attendance summary retrieved successfully", response);
+                .orElseThrow(() -> new ResourceNotFoundException("Academic Year", academicYearId.toString()));
+
+        // Delegate entirely to sms-attendance-service
+        AttendanceSummaryDto dto = null;
+        try {
+            ApiResponse<AttendanceSummaryDto> resp =
+                    attendanceServiceClient.getStudentAttendanceSummary(studentId, academicYearId);
+            if (resp != null) dto = resp.getData();
+        } catch (Exception e) {
+            log.warn("Could not fetch attendance for student {}: {}", studentId, e.getMessage());
+        }
+
+        if (dto == null) {
+            // Return empty summary if attendance service unavailable
+            return ApiResponse.success("Attendance data unavailable",
+                    AttendanceSummaryResponse.builder()
+                            .studentId(studentId)
+                            .studentName(student.getFullName())
+                            .academicYear(academicYear.getYearName())
+                            .totalDays(0).presentDays(0).absentDays(0).leaveDays(0).lateDays(0)
+                            .attendancePercentage(0.0)
+                            .monthlyAttendance(List.of())
+                            .build());
+        }
+
+        // Map attendance-service DTO → academic-service response
+        List<MonthlyAttendance> monthly = dto.getMonthlyAttendance() == null ? List.of() :
+                dto.getMonthlyAttendance().stream()
+                        .map(m -> MonthlyAttendance.builder()
+                                .month(m.getMonth())
+                                .totalDays(m.getTotalDays())
+                                .presentDays(m.getPresentDays())
+                                .percentage(m.getPercentage())
+                                .build())
+                        .collect(Collectors.toList());
+
+        log.info("<== Attendance summary: {}%", dto.getAttendancePercentage());
+        return ApiResponse.success("Attendance summary retrieved successfully",
+                AttendanceSummaryResponse.builder()
+                        .studentId(studentId)
+                        .studentName(student.getFullName())
+                        .academicYear(academicYear.getYearName())
+                        .totalDays(dto.getTotalDays())
+                        .presentDays(dto.getPresentDays())
+                        .absentDays(dto.getAbsentDays())
+                        .leaveDays(dto.getLeaveDays())
+                        .lateDays(dto.getLateDays())
+                        .attendancePercentage(dto.getAttendancePercentage())
+                        .monthlyAttendance(monthly)
+                        .build());
     }
-    
+
     @Override
     public ApiResponse<List<ExamPerformanceResponse>> getExamPerformanceHistory(Long studentId) {
         log.info("==> Fetching exam performance history for student: {}", studentId);
-        
-        Student student = studentRepository.findById(studentId)
-            .orElseThrow(() -> new ResourceNotFoundException("Student", studentId.toString()));
-        
-        // Get all exams the student has appeared in
-        List<StudentExamMark> allMarks = examMarkRepository.findByStudentIdOrderByExamScheduleExamStartDateDesc(studentId);
-        
-        // Group by exam
-        Map<Long, List<StudentExamMark>> examMarksMap = allMarks.stream()
-            .collect(Collectors.groupingBy(mark -> mark.getExamSchedule().getExam().getId()));
-        
-        List<ExamPerformanceResponse> performances = examMarksMap.entrySet().stream()
-            .map(entry -> {
-                Exam exam = examRepository.findById(entry.getKey()).orElse(null);
-                if (exam == null) return null;
-                
-                List<StudentExamMark> marks = entry.getValue();
-                
-                BigDecimal totalMarks = marks.stream()
-                    .map(StudentExamMark::getTotalMarks)
+
+        fetchStudentOrThrow(studentId);
+        Long schoolId = TenantContext.getTenantId();
+
+        // Get all exams across all academic years for this school
+        // Then filter to only those where this student has marks
+        List<Exam> allExams = examRepository.findPublishedExams(schoolId);
+
+        List<ExamPerformanceResponse> performances = new ArrayList<>();
+
+        for (Exam exam : allExams) {
+            List<StudentExamMark> marks = examMarkRepository.findByStudentIdAndExamId(studentId, exam.getId());
+            if (marks.isEmpty()) continue;
+
+            BigDecimal totalMarks = marks.stream().map(StudentExamMark::getTotalMarks)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
-                
-                BigDecimal obtainedMarks = marks.stream()
-                    .filter(m -> m.getMarksObtained() != null)
-                    .map(StudentExamMark::getMarksObtained)
-                    .reduce(BigDecimal.ZERO, BigDecimal::add);
-                
-                double percentage = totalMarks.compareTo(BigDecimal.ZERO) > 0 ?
-                    obtainedMarks.divide(totalMarks, 4, RoundingMode.HALF_UP)
-                        .multiply(BigDecimal.valueOf(100)).doubleValue() : 0.0;
-                
-                // Subject-wise breakdown
-                List<SubjectMark> subjectMarks = marks.stream()
-                    .map(mark -> SubjectMark.builder()
-                        .subjectName(mark.getExamSchedule().getSectionSubject().getSubject().getSubjectName())
+            BigDecimal obtained = marks.stream().map(StudentExamMark::getMarksObtained)
+                    .filter(Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add);
+            double pct = calcPercentage(obtained, totalMarks);
+
+            ExamType examType = examTypeRepository.findById(exam.getExamTypeId()).orElse(null);
+            AcademicYear year = academicYearRepository.findById(exam.getAcademicYearId()).orElse(null);
+            String termName = resolveTermName(exam.getTermId());
+
+            // Subject breakdown
+            List<SubjectMark> subjectMarks = new ArrayList<>();
+            for (StudentExamMark mark : marks) {
+                String subjectName = resolveSubjectName(mark.getExamScheduleId());
+                subjectMarks.add(SubjectMark.builder()
+                        .subjectName(subjectName)
                         .totalMarks(mark.getTotalMarks())
                         .marksObtained(mark.getMarksObtained())
-                        .percentage(mark.getMarksObtained() != null && mark.getTotalMarks().compareTo(BigDecimal.ZERO) > 0 ?
-                            mark.getMarksObtained().divide(mark.getTotalMarks(), 4, RoundingMode.HALF_UP)
-                                .multiply(BigDecimal.valueOf(100)).doubleValue() : 0.0)
+                        .percentage(calcPercentage(mark.getMarksObtained(), mark.getTotalMarks()))
                         .grade(mark.getGradeLetter())
-                        .build())
-                    .collect(Collectors.toList());
-                
-                return ExamPerformanceResponse.builder()
+                        .build());
+            }
+
+            performances.add(ExamPerformanceResponse.builder()
                     .examId(exam.getId())
                     .examName(exam.getExamName())
-                    .examType(exam.getExamType().getExamTypeName())
-                    .academicYear(exam.getAcademicYear().getYearName())
-                    .termName(exam.getTerm() != null ? exam.getTerm().getTermName() : null)
+                    .examType(examType != null ? examType.getExamTypeName() : null)
+                    .academicYear(year != null ? year.getYearName() : null)
+                    .termName(termName)
                     .examDate(exam.getStartDate())
                     .totalMarks(totalMarks)
-                    .marksObtained(obtainedMarks)
-                    .percentage(percentage)
-                    .overallGrade(calculateGrade(percentage))
+                    .marksObtained(obtained)
+                    .percentage(pct)
+                    .overallGrade(calculateGrade(pct))
                     .rank(calculateRank(studentId, exam.getId()))
-                    .totalStudents(getTotalStudentsInExam(exam.getId()))
+                    .totalStudents(countDistinctStudentsInExam(exam.getId()))
                     .subjectMarks(subjectMarks)
-                    .build();
-            })
-            .filter(Objects::nonNull)
-            .collect(Collectors.toList());
-        
-        log.info("<== Exam performance history retrieved: {} exams", performances.size());
-        
+                    .build());
+        }
+
+        // Sort by exam date descending
+        performances.sort(Comparator.comparing(ExamPerformanceResponse::getExamDate,
+                Comparator.nullsLast(Comparator.reverseOrder())));
+
+        log.info("<== Exam performance history: {} exams", performances.size());
         return ApiResponse.success("Exam performance history retrieved successfully", performances);
     }
-    
+
     @Override
     public ApiResponse<List<AssignmentPerformanceResponse>> getAssignmentPerformance(Long studentId, Long academicYearId) {
         log.info("==> Fetching assignment performance for student: {}, year: {}", studentId, academicYearId);
-        
-        Student student = studentRepository.findById(studentId)
-            .orElseThrow(() -> new ResourceNotFoundException("Student", studentId.toString()));
-        
-        // Get submissions for this academic year
-        List<AssignmentSubmission> submissions = submissionRepository.findByStudentIdAndAcademicYearId(studentId, academicYearId);
-        
+        fetchStudentOrThrow(studentId);
+
+        // Get all submissions for this student
+        List<AssignmentSubmission> submissions = submissionRepository.findByStudentId(studentId);
+
+        // Filter to current academic year by joining with assignment → sectionSubject → academicYear
         // Group by subject
-        Map<String, List<AssignmentSubmission>> subjectSubmissionsMap = submissions.stream()
-            .collect(Collectors.groupingBy(sub -> 
-                sub.getAssignment().getSectionSubject().getSubject().getSubjectName()));
-        
-        List<AssignmentPerformanceResponse> performances = subjectSubmissionsMap.entrySet().stream()
-            .map(entry -> {
-                String subjectName = entry.getKey();
-                List<AssignmentSubmission> subs = entry.getValue();
-                
-                int totalAssignments = subs.size();
-                long submittedCount = subs.stream()
-                    .filter(s -> s.getStatus() != SubmissionStatus.PENDING)
-                    .count();
-                long gradedCount = subs.stream()
-                    .filter(s -> s.getStatus() == SubmissionStatus.GRADED)
-                    .count();
-                long lateCount = subs.stream()
-                    .filter(s -> s.getStatus() == SubmissionStatus.LATE)
-                    .count();
-                
-                double averageScore = subs.stream()
-                    .filter(s -> s.getMarksObtained() != null && s.getAssignment().getMaxMarks() != null)
-                    .mapToDouble(s -> s.getMarksObtained()
-                        .divide(s.getAssignment().getMaxMarks(), 4, RoundingMode.HALF_UP)
-                        .multiply(BigDecimal.valueOf(100)).doubleValue())
-                    .average()
-                    .orElse(0.0);
-                
-                return AssignmentPerformanceResponse.builder()
-                    .subjectName(subjectName)
-                    .totalAssignments(totalAssignments)
-                    .submittedAssignments((int) submittedCount)
-                    .gradedAssignments((int) gradedCount)
-                    .lateSubmissions((int) lateCount)
-                    .averageScore(averageScore)
-                    .submissionRate(totalAssignments > 0 ? (double) submittedCount / totalAssignments * 100 : 0.0)
-                    .build();
-            })
-            .collect(Collectors.toList());
-        
-        log.info("<== Assignment performance retrieved: {} subjects", performances.size());
-        
+        Map<String, List<AssignmentSubmission>> bySubject = new LinkedHashMap<>();
+
+        for (AssignmentSubmission sub : submissions) {
+            Assignment assignment = assignmentRepository.findById(sub.getAssignmentId()).orElse(null);
+            if (assignment == null) continue;
+
+            SectionSubject ss = sectionSubjectRepository.findById(assignment.getSectionSubjectId()).orElse(null);
+            if (ss == null || !ss.getAcademicYearId().equals(academicYearId)) continue;
+
+            String subjectName = subjectRepository.findById(ss.getSubjectId())
+                    .map(Subject::getSubjectName).orElse("Unknown");
+            bySubject.computeIfAbsent(subjectName, k -> new ArrayList<>()).add(sub);
+        }
+
+        List<AssignmentPerformanceResponse> performances = bySubject.entrySet().stream()
+                .map(entry -> {
+                    List<AssignmentSubmission> subs = entry.getValue();
+                    int total = subs.size();
+                    long submitted = subs.stream().filter(s -> s.getStatus() != SubmissionStatus.PENDING).count();
+                    long graded = subs.stream().filter(s -> s.getStatus() == SubmissionStatus.GRADED).count();
+                    long late = subs.stream().filter(s -> s.getStatus() == SubmissionStatus.LATE).count();
+
+                    double avgScore = subs.stream()
+                            .filter(s -> s.getMarksObtained() != null)
+                            .mapToDouble(s -> {
+                                Assignment a = assignmentRepository.findById(s.getAssignmentId()).orElse(null);
+                                if (a == null || a.getMaxMarks() == null
+                                        || a.getMaxMarks().compareTo(BigDecimal.ZERO) == 0) return 0.0;
+                                return s.getMarksObtained()
+                                        .divide(a.getMaxMarks(), 4, RoundingMode.HALF_UP)
+                                        .multiply(BigDecimal.valueOf(100)).doubleValue();
+                            })
+                            .average().orElse(0.0);
+
+                    return AssignmentPerformanceResponse.builder()
+                            .subjectName(entry.getKey())
+                            .totalAssignments(total)
+                            .submittedAssignments((int) submitted)
+                            .gradedAssignments((int) graded)
+                            .lateSubmissions((int) late)
+                            .averageScore(avgScore)
+                            .submissionRate(total > 0 ? (double) submitted / total * 100 : 0.0)
+                            .build();
+                })
+                .collect(Collectors.toList());
+
+        log.info("<== Assignment performance: {} subjects", performances.size());
         return ApiResponse.success("Assignment performance retrieved successfully", performances);
     }
-    
+
     @Override
     public ApiResponse<StudentRankingResponse> getStudentRanking(Long studentId, Long examId) {
         log.info("==> Calculating student ranking for student: {}, exam: {}", studentId, examId);
-        
-        Student student = studentRepository.findById(studentId)
-            .orElseThrow(() -> new ResourceNotFoundException("Student", studentId.toString()));
-        
+
+        StudentDto student = fetchStudentOrThrow(studentId);
         Exam exam = examRepository.findById(examId)
-            .orElseThrow(() -> new ResourceNotFoundException("Exam", examId.toString()));
-        
-        // Get all students' marks for this exam
-        List<StudentExamMark> allMarks = examMarkRepository.findByExamScheduleExamId(examId);
-        
-        // Calculate total marks for each student
-        Map<Long, BigDecimal> studentTotals = allMarks.stream()
-            .collect(Collectors.groupingBy(
-                mark -> mark.getStudent().getId(),
-                Collectors.reducing(
-                    BigDecimal.ZERO,
-                    mark -> mark.getMarksObtained() != null ? mark.getMarksObtained() : BigDecimal.ZERO,
-                    BigDecimal::add
-                )
-            ));
-        
-        // Sort by marks descending
-        List<Map.Entry<Long, BigDecimal>> sortedStudents = studentTotals.entrySet().stream()
-            .sorted(Map.Entry.<Long, BigDecimal>comparingByValue().reversed())
-            .collect(Collectors.toList());
-        
-        // Find student's rank
+                .orElseThrow(() -> new ResourceNotFoundException("Exam", examId.toString()));
+
+        List<StudentExamMark> allMarks = studentExamMarkRepository_findAllByExamId(examId);
+
+        // Total per student
+        Map<Long, BigDecimal> studentTotals = new LinkedHashMap<>();
+        for (StudentExamMark mark : allMarks) {
+            if (mark.getIsAbsent() || mark.getMarksObtained() == null) continue;
+            studentTotals.merge(mark.getStudentId(), mark.getMarksObtained(), BigDecimal::add);
+        }
+
+        List<Map.Entry<Long, BigDecimal>> ranked = studentTotals.entrySet().stream()
+                .sorted(Map.Entry.<Long, BigDecimal>comparingByValue().reversed())
+                .toList();
+
         int rank = 0;
         BigDecimal studentTotal = studentTotals.getOrDefault(studentId, BigDecimal.ZERO);
-        
-        for (int i = 0; i < sortedStudents.size(); i++) {
-            if (sortedStudents.get(i).getKey().equals(studentId)) {
+        for (int i = 0; i < ranked.size(); i++) {
+            if (ranked.get(i).getKey().equals(studentId)) {
                 rank = i + 1;
                 break;
             }
         }
-        
-        // Get top 3 students
-        List<StudentRankInfo> topStudents = sortedStudents.stream()
-            .limit(3)
-            .map(entry -> {
-                Student s = studentRepository.findById(entry.getKey()).orElse(null);
-                return s != null ? StudentRankInfo.builder()
-                    .studentId(s.getId())
-                    .studentName(s.getUser().getFirstName() + " " + s.getUser().getLastName())
-                    .admissionNumber(s.getAdmissionNumber())
+
+        // Top 3
+        List<StudentRankInfo> topStudents = ranked.stream().limit(3).map(entry -> {
+            String name = "Student #" + entry.getKey();
+            String admNo = null;
+            try {
+                StudentDto s = fetchStudent(entry.getKey());
+                if (s != null) { name = s.getFullName(); admNo = s.getAdmissionNumber(); }
+            } catch (Exception ignored) {}
+            return StudentRankInfo.builder()
+                    .studentId(entry.getKey())
+                    .studentName(name)
+                    .admissionNumber(admNo)
                     .totalMarks(entry.getValue())
-                    .build() : null;
-            })
-            .filter(Objects::nonNull)
-            .collect(Collectors.toList());
-        
-        StudentRankingResponse response = StudentRankingResponse.builder()
-            .studentId(studentId)
-            .studentName(student.getUser().getFirstName() + " " + student.getUser().getLastName())
-            .examId(examId)
-            .examName(exam.getExamName())
-            .rank(rank)
-            .totalStudents(sortedStudents.size())
-            .totalMarks(studentTotal)
-            .topStudents(topStudents)
-            .percentile(sortedStudents.size() > 0 ? 
-                (double) (sortedStudents.size() - rank + 1) / sortedStudents.size() * 100 : 0.0)
-            .build();
-        
-        log.info("<== Student ranking calculated: Rank {}/{}", rank, sortedStudents.size());
-        
-        return ApiResponse.success("Student ranking retrieved successfully", response);
+                    .build();
+        }).collect(Collectors.toList());
+
+        double percentile = !ranked.isEmpty()
+                ? (double) (ranked.size() - rank + 1) / ranked.size() * 100 : 0.0;
+
+        log.info("<== Ranking: {}/{}", rank, ranked.size());
+        return ApiResponse.success("Student ranking retrieved successfully",
+                StudentRankingResponse.builder()
+                        .studentId(studentId)
+                        .studentName(student.getFullName())
+                        .examId(examId)
+                        .examName(exam.getExamName())
+                        .rank(rank)
+                        .totalStudents(ranked.size())
+                        .totalMarks(studentTotal)
+                        .topStudents(topStudents)
+                        .percentile(percentile)
+                        .build());
     }
-    
+
     @Override
     public ApiResponse<StudentProgressReportResponse> generateProgressReport(Long studentId, Long academicYearId) {
         log.info("==> Generating progress report for student: {}, year: {}", studentId, academicYearId);
-        
-        Student student = studentRepository.findById(studentId)
-            .orElseThrow(() -> new ResourceNotFoundException("Student", studentId.toString()));
-        
+
+        StudentDto student = fetchStudentOrThrow(studentId);
         AcademicYear academicYear = academicYearRepository.findById(academicYearId)
-            .orElseThrow(() -> new ResourceNotFoundException("Academic Year", academicYearId.toString()));
-        
-        // Get various performance metrics
-        ApiResponse<TermWisePerformanceResponse> termPerf = getTermWisePerformance(studentId, academicYearId);
-        ApiResponse<SubjectWisePerformanceResponse> subjectPerf = getSubjectWisePerformance(studentId, academicYearId);
-        ApiResponse<AttendanceSummaryResponse> attendanceSum = getAttendanceSummary(studentId, academicYearId);
-        ApiResponse<List<AssignmentPerformanceResponse>> assignmentPerf = getAssignmentPerformance(studentId, academicYearId);
-        
-        // Generate recommendations
-        List<String> recommendations = generateRecommendations(
-            subjectPerf.getData(), 
-            attendanceSum.getData(),
-            assignmentPerf.getData()
-        );
-        
-        StudentProgressReportResponse report = StudentProgressReportResponse.builder()
-            .studentId(studentId)
-            .studentName(student.getUser().getFirstName() + " " + student.getUser().getLastName())
-            .admissionNumber(student.getAdmissionNumber())
-            .academicYear(academicYear.getYearName())
-            .termWisePerformance(termPerf.getData())
-            .subjectWisePerformance(subjectPerf.getData())
-            .attendanceSummary(attendanceSum.getData())
-            .assignmentPerformance(assignmentPerf.getData())
-            .recommendations(recommendations)
-            .generatedDate(LocalDate.now())
-            .build();
-        
-        log.info("<== Progress report generated successfully");
-        
-        return ApiResponse.success("Progress report generated successfully", report);
+                .orElseThrow(() -> new ResourceNotFoundException("Academic Year", academicYearId.toString()));
+
+        TermWisePerformanceResponse termPerf = getTermWisePerformance(studentId, academicYearId).getData();
+        SubjectWisePerformanceResponse subjectPerf = getSubjectWisePerformance(studentId, academicYearId).getData();
+        AttendanceSummaryResponse attendance = getAttendanceSummary(studentId, academicYearId).getData();
+        List<AssignmentPerformanceResponse> assignmentPerf = getAssignmentPerformance(studentId, academicYearId).getData();
+
+        List<String> recommendations = generateRecommendations(subjectPerf, attendance, assignmentPerf);
+
+        log.info("<== Progress report generated");
+        return ApiResponse.success("Progress report generated successfully",
+                StudentProgressReportResponse.builder()
+                        .studentId(studentId)
+                        .studentName(student.getFullName())
+                        .admissionNumber(student.getAdmissionNumber())
+                        .academicYear(academicYear.getYearName())
+                        .termWisePerformance(termPerf)
+                        .subjectWisePerformance(subjectPerf)
+                        .attendanceSummary(attendance)
+                        .assignmentPerformance(assignmentPerf)
+                        .recommendations(recommendations)
+                        .generatedDate(LocalDate.now())
+                        .build());
     }
-    
+
     @Override
     public ApiResponse<StudentTranscriptResponse> generateTranscript(Long studentId) {
         log.info("==> Generating transcript for student: {}", studentId);
-        
-        Student student = studentRepository.findById(studentId)
-            .orElseThrow(() -> new ResourceNotFoundException("Student", studentId.toString()));
-        
-        // Get all academic years
-        List<AcademicYearSummaryResponse> academicHistory = getAcademicYearSummaries(studentId);
-        
-        // Calculate cumulative statistics
-        double cumulativeGPA = academicHistory.stream()
-            .mapToDouble(AcademicYearSummaryResponse::getOverallGPA)
-            .average()
-            .orElse(0.0);
-        
-        double cumulativeAttendance = academicHistory.stream()
-            .mapToDouble(AcademicYearSummaryResponse::getAttendancePercentage)
-            .average()
-            .orElse(0.0);
-        
-        StudentTranscriptResponse transcript = StudentTranscriptResponse.builder()
-            .studentId(studentId)
-            .studentName(student.getUser().getFirstName() + " " + student.getUser().getLastName())
-            .admissionNumber(student.getAdmissionNumber())
-            .dateOfBirth(student.getDateOfBirth())
-            .admissionDate(student.getAdmissionDate())
-            .currentStatus(student.getCurrentStatus().toString())
-            .academicHistory(academicHistory)
-            .cumulativeGPA(cumulativeGPA)
-            .cumulativeAttendance(cumulativeAttendance)
-            .totalYears(academicHistory.size())
-            .generatedDate(LocalDate.now())
-            .build();
-        
-        log.info("<== Transcript generated successfully");
-        
-        return ApiResponse.success("Transcript generated successfully", transcript);
+
+        StudentDto student = fetchStudentOrThrow(studentId);
+        List<AcademicYearSummaryResponse> history = buildAcademicYearSummaries(studentId);
+
+        double cumGPA = history.stream().mapToDouble(AcademicYearSummaryResponse::getOverallGPA).average().orElse(0.0);
+        double cumAttendance = history.stream().mapToDouble(AcademicYearSummaryResponse::getAttendancePercentage).average().orElse(0.0);
+
+        log.info("<== Transcript generated: {} years", history.size());
+        return ApiResponse.success("Transcript generated successfully",
+                StudentTranscriptResponse.builder()
+                        .studentId(studentId)
+                        .studentName(student.getFullName())
+                        .admissionNumber(student.getAdmissionNumber())
+                        .academicHistory(history)
+                        .cumulativeGPA(cumGPA)
+                        .cumulativeAttendance(cumAttendance)
+                        .totalYears(history.size())
+                        .generatedDate(LocalDate.now())
+                        .build());
     }
-    
-    // Helper methods
-    
-    private List<AcademicYearSummaryResponse> getAcademicYearSummaries(Long studentId) {
-        List<StudentEnrollment> enrollments = enrollmentRepository.findByStudentIdOrderByAcademicYearStartDateDesc(studentId);
-        
-        return enrollments.stream()
-            .map(enrollment -> {
-                Long yearId = enrollment.getAcademicYear().getId();
-                
-                // Get exam performance
-                List<StudentExamMark> yearMarks = examMarkRepository.findByStudentIdAndAcademicYearId(studentId, yearId);
-                
-                BigDecimal totalMarks = yearMarks.stream()
-                    .map(StudentExamMark::getTotalMarks)
-                    .reduce(BigDecimal.ZERO, BigDecimal::add);
-                
-                BigDecimal obtainedMarks = yearMarks.stream()
-                    .filter(m -> m.getMarksObtained() != null)
-                    .map(StudentExamMark::getMarksObtained)
-                    .reduce(BigDecimal.ZERO, BigDecimal::add);
-                
-                double yearPercentage = totalMarks.compareTo(BigDecimal.ZERO) > 0 ?
-                    obtainedMarks.divide(totalMarks, 4, RoundingMode.HALF_UP)
-                        .multiply(BigDecimal.valueOf(100)).doubleValue() : 0.0;
-                
-                // Calculate GPA (assuming 4.0 scale)
-                double gpa = yearPercentage / 25.0; // Simple conversion
-                
-                // Get attendance
-                List<StudentAttendance> yearAttendance = attendanceRepository.findByStudentIdAndDateBetween(
-                    studentId, 
-                    enrollment.getAcademicYear().getStartDate(),
-                    enrollment.getAcademicYear().getEndDate()
-                );
-                
-                long totalDays = yearAttendance.size();
-                long presentDays = yearAttendance.stream()
-                    .filter(a -> a.getAttendanceStatus() == AttendanceStatus.PRESENT)
-                    .count();
-                
-                double attendancePercentage = totalDays > 0 ? (double) presentDays / totalDays * 100 : 0.0;
-                
-                return AcademicYearSummaryResponse.builder()
-                    .academicYearId(yearId)
-                    .academicYear(enrollment.getAcademicYear().getYearName())
-                    .gradeName(enrollment.getSection().getGrade().getGradeName())
-                    .sectionName(enrollment.getSection().getSectionName())
-                    .overallPercentage(yearPercentage)
-                    .overallGPA(gpa)
-                    .overallGrade(calculateGrade(yearPercentage))
-                    .attendancePercentage(attendancePercentage)
-                    .totalExams((int) yearMarks.stream()
-                        .map(m -> m.getExamSchedule().getExam().getId())
-                        .distinct()
-                        .count())
-                    .enrollmentStatus(enrollment.getEnrollmentStatus().toString())
-                    .promotionStatus(enrollment.getPromotionStatus() != null ? 
-                        enrollment.getPromotionStatus().toString() : null)
-                    .build();
-            })
-            .collect(Collectors.toList());
-    }
-    
-    private Map<String, Object> calculateOverallStatistics(Long studentId) {
-        Map<String, Object> stats = new HashMap<>();
-        
-        // Get all marks
-        List<StudentExamMark> allMarks = examMarkRepository.findByStudentId(studentId);
-        
-        // Calculate overall GPA
-        if (!allMarks.isEmpty()) {
-            double avgPercentage = allMarks.stream()
-                .filter(m -> m.getMarksObtained() != null)
-                .mapToDouble(m -> m.getMarksObtained()
-                    .divide(m.getTotalMarks(), 4, RoundingMode.HALF_UP)
-                    .multiply(BigDecimal.valueOf(100)).doubleValue())
-                .average()
-                .orElse(0.0);
-            
-            stats.put("overallGPA", avgPercentage / 25.0);
-        } else {
-            stats.put("overallGPA", 0.0);
+
+    // ─────────────────────────────────────────────────────────
+    // Private helpers
+    // ─────────────────────────────────────────────────────────
+
+    private List<AcademicYearSummaryResponse> buildAcademicYearSummaries(Long studentId) {
+        // Get enrollment history from student-service
+        StudentEnrollmentHistoryDto history = null;
+        try {
+            ApiResponse<StudentEnrollmentHistoryDto> resp = studentServiceClient.getEnrollmentHistory(studentId);
+            if (resp != null) history = resp.getData();
+        } catch (Exception e) {
+            log.warn("Could not fetch enrollment history for student {}: {}", studentId, e.getMessage());
         }
-        
-        // Calculate attendance
-        List<StudentAttendance> allAttendance = attendanceRepository.findByStudentId(studentId);
-        long totalDays = allAttendance.size();
-        long presentDays = allAttendance.stream()
-            .filter(a -> a.getAttendanceStatus() == AttendanceStatus.PRESENT)
-            .count();
-        
-        stats.put("attendancePercentage", totalDays > 0 ? (double) presentDays / totalDays * 100 : 0.0);
-        
-        // Total exams
-        stats.put("totalExams", (int) allMarks.stream()
-            .map(m -> m.getExamSchedule().getExam().getId())
-            .distinct()
-            .count());
-        
-        // Total assignments
-        List<AssignmentSubmission> submissions = submissionRepository.findByStudentId(studentId);
-        stats.put("totalAssignments", submissions.size());
-        
-        // Identify strengths and weaknesses (top 3 and bottom 3 subjects)
-        Map<String, Double> subjectAverages = allMarks.stream()
-            .collect(Collectors.groupingBy(
-                mark -> mark.getExamSchedule().getSectionSubject().getSubject().getSubjectName(),
-                Collectors.averagingDouble(mark -> 
-                    mark.getMarksObtained() != null && mark.getTotalMarks().compareTo(BigDecimal.ZERO) > 0 ?
-                        mark.getMarksObtained().divide(mark.getTotalMarks(), 4, RoundingMode.HALF_UP)
-                            .multiply(BigDecimal.valueOf(100)).doubleValue() : 0.0
-                )
-            ));
-        
-        List<String> strengths = subjectAverages.entrySet().stream()
-            .sorted(Map.Entry.<String, Double>comparingByValue().reversed())
-            .limit(3)
-            .map(Map.Entry::getKey)
-            .collect(Collectors.toList());
-        
-        List<String> weaknesses = subjectAverages.entrySet().stream()
-            .sorted(Map.Entry.comparingByValue())
-            .limit(3)
-            .map(Map.Entry::getKey)
-            .collect(Collectors.toList());
-        
-        stats.put("strengths", strengths);
-        stats.put("weaknesses", weaknesses);
-        
+
+        if (history == null || history.getEnrollments() == null) return List.of();
+
+        List<AcademicYearSummaryResponse> summaries = new ArrayList<>();
+
+        for (StudentEnrollmentHistoryDto.EnrollmentRecord enrollment : history.getEnrollments()) {
+            Long yearId = enrollment.getAcademicYearId();
+            AcademicYear year = academicYearRepository.findById(yearId).orElse(null);
+            if (year == null) continue;
+
+            Section section = sectionRepository.findById(enrollment.getSectionId()).orElse(null);
+            Grade grade = section != null ? gradeRepository.findById(section.getGradeId()).orElse(null) : null;
+
+            // Exam performance for this year
+            List<Exam> yearExams = examRepository.findBySchoolIdAndAcademicYearIdOrderByStartDateDesc(
+                    TenantContext.getTenantId(), yearId);
+
+            BigDecimal totalMarks = BigDecimal.ZERO, obtained = BigDecimal.ZERO;
+            Set<Long> examIds = new HashSet<>();
+            for (Exam exam : yearExams) {
+                List<StudentExamMark> marks = examMarkRepository.findByStudentIdAndExamId(studentId, exam.getId());
+                if (!marks.isEmpty()) examIds.add(exam.getId());
+                for (StudentExamMark mark : marks) {
+                    totalMarks = totalMarks.add(mark.getTotalMarks());
+                    if (mark.getMarksObtained() != null) obtained = obtained.add(mark.getMarksObtained());
+                }
+            }
+
+            double yearPct = calcPercentage(obtained, totalMarks);
+            double gpa = Math.min(4.0, yearPct / 25.0);
+
+            // Attendance from sms-attendance-service
+            double attendancePct = 0.0;
+            try {
+                ApiResponse<AttendanceSummaryDto> attResp =
+                        attendanceServiceClient.getStudentAttendanceSummary(studentId, yearId);
+                if (attResp != null && attResp.getData() != null)
+                    attendancePct = attResp.getData().getAttendancePercentage();
+            } catch (Exception e) {
+                log.debug("Attendance unavailable for student {} year {}: {}", studentId, yearId, e.getMessage());
+            }
+
+            summaries.add(AcademicYearSummaryResponse.builder()
+                    .academicYearId(yearId)
+                    .academicYear(year.getYearName())
+                    .gradeName(grade != null ? grade.getGradeName() : null)
+                    .sectionName(section != null ? section.getSectionName() : null)
+                    .overallPercentage(yearPct)
+                    .overallGPA(gpa)
+                    .overallGrade(calculateGrade(yearPct))
+                    .attendancePercentage(attendancePct)
+                    .totalExams(examIds.size())
+                    .enrollmentStatus(enrollment.getEnrollmentStatus())
+                    .promotionStatus(enrollment.getPromotionStatus())
+                    .build());
+        }
+
+        return summaries;
+    }
+
+    private Map<String, Object> calculateOverallStats(Long studentId) {
+        Map<String, Object> stats = new HashMap<>();
+
+        List<StudentExamMark> allMarks = examMarkRepository.findByStudentIdOrderByCreatedAtDesc(studentId);
+
+        double avgPct = allMarks.stream()
+                .filter(m -> m.getMarksObtained() != null && m.getTotalMarks().compareTo(BigDecimal.ZERO) > 0)
+                .mapToDouble(m -> calcPercentage(m.getMarksObtained(), m.getTotalMarks()))
+                .average().orElse(0.0);
+
+        stats.put("overallGPA", Math.min(4.0, avgPct / 25.0));
+
+        // Count distinct exams
+        Set<Long> examIds = new HashSet<>();
+        for (StudentExamMark mark : allMarks) {
+            examScheduleRepository.findById(mark.getExamScheduleId()).ifPresent(schedule -> examIds.add(schedule.getExamId()));
+        }
+        stats.put("totalExams", examIds.size());
+
+        // Assignments
+        stats.put("totalAssignments", submissionRepository.findByStudentId(studentId).size());
+
+        // Attendance — try to get from attendance service (overall; no specific year)
+        stats.put("attendancePercentage", 0.0); // Populated per-year in summaries
+
+        // Subject strengths/weaknesses
+        Map<String, Double> subjectAvg = new LinkedHashMap<>();
+        for (StudentExamMark mark : allMarks) {
+            if (mark.getMarksObtained() == null) continue;
+            String subjectName = resolveSubjectName(mark.getExamScheduleId());
+            double pct = calcPercentage(mark.getMarksObtained(), mark.getTotalMarks());
+            subjectAvg.merge(subjectName, pct, (a, b) -> (a + b) / 2);
+        }
+
+        stats.put("strengths", subjectAvg.entrySet().stream()
+                .sorted(Map.Entry.<String, Double>comparingByValue().reversed())
+                .limit(3).map(Map.Entry::getKey).collect(Collectors.toList()));
+
+        stats.put("weaknesses", subjectAvg.entrySet().stream()
+                .sorted(Map.Entry.comparingByValue())
+                .limit(3).map(Map.Entry::getKey).collect(Collectors.toList()));
+
         return stats;
     }
-    
-    private String calculateGrade(double percentage) {
-        if (percentage >= 90) return "A+";
-        if (percentage >= 80) return "A";
-        if (percentage >= 70) return "B+";
-        if (percentage >= 60) return "B";
-        if (percentage >= 50) return "C+";
-        if (percentage >= 40) return "C";
-        return "F";
+
+    /** Resolve subject name from an examScheduleId without chained entity navigation */
+    private String resolveSubjectName(Long examScheduleId) {
+        ExamSchedule schedule = examScheduleRepository.findById(examScheduleId).orElse(null);
+        if (schedule == null) return "Unknown";
+        SectionSubject ss = sectionSubjectRepository.findById(schedule.getSectionSubjectId()).orElse(null);
+        if (ss == null) return "Unknown";
+        return subjectRepository.findById(ss.getSubjectId()).map(Subject::getSubjectName).orElse("Unknown");
     }
-    
-    private Integer calculateRank(Long studentId, Long examId) {
-        List<StudentExamMark> allMarks = examMarkRepository.findByExamScheduleExamId(examId);
-        
-        Map<Long, BigDecimal> studentTotals = allMarks.stream()
-            .collect(Collectors.groupingBy(
-                mark -> mark.getStudent().getId(),
-                Collectors.reducing(
-                    BigDecimal.ZERO,
-                    mark -> mark.getMarksObtained() != null ? mark.getMarksObtained() : BigDecimal.ZERO,
-                    BigDecimal::add
-                )
-            ));
-        
-        List<Map.Entry<Long, BigDecimal>> sortedStudents = studentTotals.entrySet().stream()
-            .sorted(Map.Entry.<Long, BigDecimal>comparingByValue().reversed())
-            .collect(Collectors.toList());
-        
-        for (int i = 0; i < sortedStudents.size(); i++) {
-            if (sortedStudents.get(i).getKey().equals(studentId)) {
-                return i + 1;
-            }
+
+    /** Resolve term name from termId (null-safe) */
+    private String resolveTermName(Long termId) {
+        if (termId == null) return "General";
+        return termRepository.findById(termId).map(Term::getTermName).orElse("General");
+    }
+
+    /** All marks for an exam (across all schedules) */
+    private List<StudentExamMark> studentExamMarkRepository_findAllByExamId(Long examId) {
+        List<ExamSchedule> schedules = examScheduleRepository.findByExamIdOrderByExamDate(examId);
+        List<StudentExamMark> all = new ArrayList<>();
+        for (ExamSchedule s : schedules) {
+            all.addAll(examMarkRepository.findByExamScheduleId(s.getId()));
         }
-        
-        return null;
+        return all;
     }
-    
-    private Integer getTotalStudentsInExam(Long examId) {
-        return (int) examMarkRepository.findByExamScheduleExamId(examId).stream()
-            .map(mark -> mark.getStudent().getId())
-            .distinct()
-            .count();
+
+    private int countDistinctStudentsInExam(Long examId) {
+        return (int) studentExamMarkRepository_findAllByExamId(examId).stream()
+                .map(StudentExamMark::getStudentId).distinct().count();
     }
-    
+
+    private int calculateRank(Long studentId, Long examId) {
+        List<StudentExamMark> allMarks = studentExamMarkRepository_findAllByExamId(examId);
+        Map<Long, BigDecimal> totals = new HashMap<>();
+        for (StudentExamMark m : allMarks) {
+            if (m.getIsAbsent() || m.getMarksObtained() == null) continue;
+            totals.merge(m.getStudentId(), m.getMarksObtained(), BigDecimal::add);
+        }
+        List<Long> ranked = totals.entrySet().stream()
+                .sorted(Map.Entry.<Long, BigDecimal>comparingByValue().reversed())
+                .map(Map.Entry::getKey).toList();
+        int idx = ranked.indexOf(studentId);
+        return idx >= 0 ? idx + 1 : 0;
+    }
+
     private String calculateSubjectTrend(List<StudentExamMark> marks) {
         if (marks.size() < 2) return "STABLE";
-        
-        // Sort by exam date
+        // Sort by examScheduleId as a proxy for time (higher id = more recent)
         List<StudentExamMark> sorted = marks.stream()
-            .sorted(Comparator.comparing(m -> m.getExamSchedule().getExam().getStartDate()))
-            .collect(Collectors.toList());
-        
-        // Compare last two exams
-        StudentExamMark recent = sorted.get(sorted.size() - 1);
-        StudentExamMark previous = sorted.get(sorted.size() - 2);
-        
-        if (recent.getMarksObtained() == null || previous.getMarksObtained() == null) {
-            return "STABLE";
-        }
-        
-        double recentPercent = recent.getMarksObtained()
-            .divide(recent.getTotalMarks(), 4, RoundingMode.HALF_UP)
-            .multiply(BigDecimal.valueOf(100)).doubleValue();
-        
-        double previousPercent = previous.getMarksObtained()
-            .divide(previous.getTotalMarks(), 4, RoundingMode.HALF_UP)
-            .multiply(BigDecimal.valueOf(100)).doubleValue();
-        
-        if (recentPercent > previousPercent + 5) return "IMPROVING";
-        if (recentPercent < previousPercent - 5) return "DECLINING";
+                .sorted(Comparator.comparing(StudentExamMark::getExamScheduleId))
+                .toList();
+        StudentExamMark prev = sorted.get(sorted.size() - 2);
+        StudentExamMark recent = sorted.getLast();
+        if (prev.getMarksObtained() == null || recent.getMarksObtained() == null) return "STABLE";
+        double prevPct = calcPercentage(prev.getMarksObtained(), prev.getTotalMarks());
+        double recentPct = calcPercentage(recent.getMarksObtained(), recent.getTotalMarks());
+        if (recentPct > prevPct + 5) return "IMPROVING";
+        if (recentPct < prevPct - 5) return "DECLINING";
         return "STABLE";
     }
-    
-    private List<String> generateRecommendations(
-            SubjectWisePerformanceResponse subjectPerf,
-            AttendanceSummaryResponse attendance,
-            List<AssignmentPerformanceResponse> assignmentPerf) {
-        
-        List<String> recommendations = new ArrayList<>();
-        
-        // Attendance recommendations
-        if (attendance.getAttendancePercentage() < 75) {
-            recommendations.add("Attendance is below 75%. Please focus on improving attendance to meet minimum requirements.");
-        } else if (attendance.getAttendancePercentage() < 85) {
-            recommendations.add("Good attendance, but there's room for improvement. Aim for 90%+ attendance.");
+
+    private String calculateGrade(double pct) {
+        if (pct >= 90) return "A+";
+        if (pct >= 80) return "A";
+        if (pct >= 70) return "B+";
+        if (pct >= 60) return "B";
+        if (pct >= 50) return "C+";
+        if (pct >= 40) return "C";
+        return "F";
+    }
+
+    private double calcPercentage(BigDecimal obtained, BigDecimal total) {
+        if (obtained == null || total == null || total.compareTo(BigDecimal.ZERO) == 0) return 0.0;
+        return obtained.divide(total, 4, RoundingMode.HALF_UP)
+                .multiply(BigDecimal.valueOf(100)).doubleValue();
+    }
+
+    private StudentDto fetchStudentOrThrow(Long studentId) {
+        StudentDto student = fetchStudent(studentId);
+        if (student == null) throw new ResourceNotFoundException("Student", studentId.toString());
+        return student;
+    }
+
+    private StudentDto fetchStudent(Long studentId) {
+        try {
+            ApiResponse<StudentDto> resp = studentServiceClient.getStudentById(studentId);
+            return resp != null ? resp.getData() : null;
+        } catch (Exception e) {
+            log.warn("Could not fetch student {}: {}", studentId, e.getMessage());
+            return null;
         }
-        
-        // Subject performance recommendations
-        if (subjectPerf.getWorstSubject() != null) {
-            recommendations.add("Focus on improving performance in " + subjectPerf.getWorstSubject() + 
-                ". Consider additional tutoring or practice in this subject.");
+    }
+
+    private StudentEnrollmentDto fetchCurrentEnrollment(Long studentId) {
+        try {
+            ApiResponse<StudentEnrollmentDto> resp = studentServiceClient.getCurrentEnrollment(studentId);
+            return resp != null ? resp.getData() : null;
+        } catch (Exception e) {
+            log.warn("Could not fetch enrollment for student {}: {}", studentId, e.getMessage());
+            return null;
         }
-        
-        // Assignment recommendations
-        double avgSubmissionRate = assignmentPerf.stream()
-            .mapToDouble(AssignmentPerformanceResponse::getSubmissionRate)
-            .average()
-            .orElse(100.0);
-        
-        if (avgSubmissionRate < 80) {
-            recommendations.add("Assignment submission rate is low. Please ensure all assignments are submitted on time.");
+    }
+
+    private List<String> generateRecommendations(SubjectWisePerformanceResponse subjectPerf,
+            AttendanceSummaryResponse attendance, List<AssignmentPerformanceResponse> assignmentPerf) {
+        List<String> rec = new ArrayList<>();
+        if (attendance != null && attendance.getAttendancePercentage() < 75) {
+            rec.add("Attendance is below 75%. Focus on improving attendance to meet minimum requirements.");
+        } else if (attendance != null && attendance.getAttendancePercentage() < 85) {
+            rec.add("Good attendance, but aim for 90%+ attendance.");
         }
-        
-        // Late submission recommendations
-        long totalLate = assignmentPerf.stream()
-            .mapToLong(AssignmentPerformanceResponse::getLateSubmissions)
-            .sum();
-        
-        if (totalLate > 5) {
-            recommendations.add("Multiple late submissions detected. Work on time management and submitting assignments before deadlines.");
+        if (subjectPerf != null && subjectPerf.getWorstSubject() != null) {
+            rec.add("Focus on improving performance in " + subjectPerf.getWorstSubject() + ".");
         }
-        
-        // Performance trend recommendations
-        if (!subjectPerf.getSubjectPerformances().isEmpty()) {
-            long decliningSubjects = subjectPerf.getSubjectPerformances().stream()
-                .filter(sp -> "DECLINING".equals(sp.getTrend()))
-                .count();
-            
-            if (decliningSubjects > 2) {
-                recommendations.add("Performance is declining in multiple subjects. Consider meeting with teachers to discuss improvement strategies.");
-            }
+        if (assignmentPerf != null) {
+            double avgRate = assignmentPerf.stream()
+                    .mapToDouble(AssignmentPerformanceResponse::getSubmissionRate).average().orElse(100.0);
+            if (avgRate < 80) rec.add("Assignment submission rate is low. Ensure all assignments are submitted on time.");
+            long totalLate = assignmentPerf.stream()
+                    .mapToLong(AssignmentPerformanceResponse::getLateSubmissions).sum();
+            if (totalLate > 5) rec.add("Multiple late submissions detected. Work on time management.");
         }
-        
-        return recommendations;
+        if (subjectPerf != null) {
+            long declining = subjectPerf.getSubjectPerformances().stream()
+                    .filter(sp -> "DECLINING".equals(sp.getTrend())).count();
+            if (declining > 2) rec.add("Performance is declining in multiple subjects. Discuss improvement strategies with teachers.");
+        }
+        return rec;
     }
 }

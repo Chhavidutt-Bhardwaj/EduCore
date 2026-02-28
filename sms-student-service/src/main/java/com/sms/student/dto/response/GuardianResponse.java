@@ -10,19 +10,20 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class GuardianResponse {
+    
     private Long id;
+    private Long studentId;
     private Long userId;
-    private String guardianType;
     private String firstName;
     private String lastName;
+    private String fullName;
+    private String relation;
+    private String phoneNumber;
     private String email;
-    private String phone;
-    private String relationship;
     private String occupation;
-    private String organization;
-    private String designation;
-    private Double annualIncome;
+    private String address;
     private Boolean isPrimary;
-    private Boolean canPickup;
-    private Boolean canAuthorize;
+    private Boolean isEmergencyContact;
+    private Boolean hasUserAccount;
+    private String profilePictureUrl;
 }

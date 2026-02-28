@@ -168,12 +168,13 @@ public class SectionServiceImpl implements SectionService {
         }
         
         section = sectionRepository.save(section);
-        
+
+        Section finalSection = section;
         Grade grade = gradeRepository.findById(section.getGradeId())
-            .orElseThrow(() -> new ResourceNotFoundException("Grade", section.getGradeId().toString()));
+            .orElseThrow(() -> new ResourceNotFoundException("Grade", finalSection.getGradeId().toString()));
         
         AcademicYear academicYear = academicYearRepository.findById(section.getAcademicYearId())
-            .orElseThrow(() -> new ResourceNotFoundException("Academic year", section.getAcademicYearId().toString()));
+            .orElseThrow(() -> new ResourceNotFoundException("Academic year", finalSection.getAcademicYearId().toString()));
         
         log.info("<== Section updated successfully: {}", section.getSectionName());
         

@@ -4,8 +4,21 @@ server:
 spring:
   application:
     name: sms-academic-service
-
+  cloud:
+    openfeign:
+      client:
+        config:
+          default:
+            connect-timeout: 5000
+            read-timeout: 10000
+            logger-level: BASIC
 eureka:
   client:
     service-url:
       defaultZone: http://localhost:8761/eureka/
+
+services:
+  user-service:
+    url: ${USER_SERVICE_URL:http://localhost:8081}
+  student-service:
+    url: ${STUDENT_SERVICE_URL:http://localhost:8090}

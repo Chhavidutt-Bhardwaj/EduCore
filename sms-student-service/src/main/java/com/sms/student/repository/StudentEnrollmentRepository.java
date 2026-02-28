@@ -12,15 +12,20 @@ import java.util.Optional;
 
 @Repository
 public interface StudentEnrollmentRepository extends JpaRepository<StudentEnrollment, Long> {
-    List<StudentEnrollment> findByStudentId(Long studentId);
-
-    Optional<StudentEnrollment> findByStudentIdAndIsActiveTrue(Long studentId);
-
-    boolean existsByStudentIdAndAcademicYearIdAndIsActiveTrue(Long studentId, Long academicYearId);
-
-    List<StudentEnrollment> findBySectionIdAndAcademicYearIdAndIsActiveTrue(Long sectionId, Long academicYearId);
-
+    
+    Optional<StudentEnrollment> findByStudentIdAndIsCurrentTrue(Long studentId);
+    
+    List<StudentEnrollment> findByStudentIdOrderByAcademicYearIdDesc(Long studentId);
+    
+    List<StudentEnrollment> findBySectionIdAndIsCurrentTrue(Long sectionId);
+    
+    List<StudentEnrollment> findByAcademicYearIdAndGradeIdAndSectionId(Long academicYearId, Long gradeId, Long sectionId);
+    
+    boolean existsByStudentIdAndAcademicYearId(Long studentId, Long academicYearId);
+    
     @Modifying
-    @Query("UPDATE StudentEnrollment e SET e.isActive = false WHERE e.student.id = :studentId")
-    void deactivatePreviousEnrollments(@Param("studentId") Long studentId);
+    @Query("UPDATE StudentEnrollment se SET se.isCurrent = false WHERE se.studentId = :studentId")
+    void unmarkCurrentEnrollment(@Param("studentId") Long studentId);
+    
+    long countBySectionIdAndIsCurrentTrue(Long sectionId);
 }

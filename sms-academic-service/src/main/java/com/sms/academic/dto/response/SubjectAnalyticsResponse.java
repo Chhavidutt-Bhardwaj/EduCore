@@ -20,8 +20,8 @@ public class SubjectAnalyticsResponse {
     private Integer studentsAppeared;
     private Double averageMarks;
     private Double averagePercentage;
-    private BigDecimal highestMarks;
-    private BigDecimal lowestMarks;
+    private Double highestMarks;
+    private Double lowestMarks;
     private Integer passCount;
     private Integer failCount;
     private Double passPercentage;

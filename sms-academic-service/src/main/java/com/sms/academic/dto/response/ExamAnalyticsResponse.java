@@ -24,5 +24,5 @@ public class ExamAnalyticsResponse {
     private Double highestPercentage;
     private Double lowestPercentage;
     private List<GradeDistribution> gradeDistribution;
-    private List<SubjectAnalyticsSummary> subjectAnalytics;
+    private List<SubjectAnalyticsResponse> subjectAnalytics;
 }

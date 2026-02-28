@@ -1,9 +1,8 @@
-package com.sms.academic.service;
+package com.sms.attendance.service.impl;
 
 import com.sms.common.response.ApiResponse;
 import com.sms.academic.dto.request.*;
 import com.sms.academic.dto.response.*;
-import org.springframework.data.domain.Pageable;
 
 import java.time.LocalDate;
 import java.util.List;
